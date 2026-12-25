@@ -1,0 +1,28 @@
+{
+  "name": "twiggy-genie",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*",
+    "evals"
+  ],
+  "scripts": {
+    "build": "npm run build -w @twiggy/shared && npm run build -w @twiggy/server",
+    "typecheck": "npm run typecheck -w @twiggy/shared && npm run typecheck -w @twiggy/server",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "db:generate": "npm run db:generate -w @twiggy/server",
+    "db:migrate": "npm run db:migrate -w @twiggy/server",
+    "db:seed": "npm run db:seed -w @twiggy/server"
+  },
+  "devDependencies": {
+    "typescript": "5.8.3",
+    "vitest": "3.1.4",
+    "@types/node": "22.15.21"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}
