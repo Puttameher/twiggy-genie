@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: twiggy-genie-server
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 4000
+      - key: DATABASE_URL
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: TOKEN_PEPPER
+        generateValue: true
+      - key: APP_ORIGIN
+        value: http://localhost:3000
+      - key: DEMO_ORDER_SPEED
+        value: 10
