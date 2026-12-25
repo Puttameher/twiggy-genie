@@ -1,0 +1,383 @@
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import cors from "cors";
+import express, { type NextFunction, type Request, type Response } from "express";
+import rateLimit from "express-rate-limit";
+import { ZodError, z } from "zod";
+import {
+  addToCartInputSchema,
+  evalTokenInputSchema,
+  loginInputSchema,
+  placeOrderInputSchema,
+  previewOrderInputSchema,
+  searchRestaurantsInputSchema,
+  signupInputSchema,
+  updateProfileInputSchema,
+  type UserProfile
+} from "@twiggy/shared";
+import { CommerceError } from "./lib/errors.js";
+import { createUserMcpServer } from "./mcp/server.js";
+import type { CommerceService } from "./services/commerceService.js";
+
+declare global {
+  namespace Express {
+    interface Request {
+      user?: UserProfile;
+    }
+  }
+}
+
+function extractBearer(req: Request): string | null {
+  const header = req.headers.authorization;
+  if (!header) return null;
+  const match = /^Bearer\s+(.+)$/i.exec(header.trim());
+  return match ? match[1].trim() : null;
+}
+
+export function createApp(
+  service: CommerceService,
+  options: {
+    appOrigin?: string;
+    authRateLimitMax?: number;
+    evalRateLimitMax?: number;
+  } = {}
+) {
+  const app = express();
+  app.set("trust proxy", 1);
+
+  const allowedOrigins = (options.appOrigin ?? process.env.APP_ORIGIN ?? "http://localhost:3000")
+    .split(",")
+    .map((o) => o.trim())
+    .filter(Boolean);
+
+  app.use(
+    cors({
+      origin: (origin, callback) => {
+        if (!origin) return callback(null, true);
+        if (allowedOrigins.includes("*") || allowedOrigins.includes(origin)) {
+          return callback(null, true);
+        }
+        return callback(null, false);
+      },
+      credentials: true,
+      exposedHeaders: ["Mcp-Session-Id"]
+    })
+  );
+
+  app.use(express.json({ limit: "1mb" }));
+
+  const authLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: options.authRateLimitMax ?? 60,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: { code: "RATE_LIMITED", message: "Too many auth requests. Try again later." } }
+  });
+
+  const evalLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: options.evalRateLimitMax ?? 120,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: { code: "RATE_LIMITED", message: "Too many eval token requests." } }
+  });
+
+  const requireAuth = async (req: Request, _res: Response, next: NextFunction) => {
+    try {
+      const token = extractBearer(req);
+      if (!token) {
+        throw new CommerceError("UNAUTHORISED", "Missing Authorization Bearer token.", 401);
+      }
+      req.user = await service.authenticateToken(token);
+      next();
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  // Health check
+  app.get("/health", (_req, res) => {
+    res.json({ status: "ok", service: "twiggy-genie-server", time: new Date().toISOString() });
+  });
+
+  // ---- Auth ----
+  app.post("/api/auth/signup", authLimiter, async (req, res, next) => {
+    try {
+      const parsed = signupInputSchema.parse(req.body);
+      const result = await service.signup(parsed);
+      res.status(201).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post("/api/auth/login", authLimiter, async (req, res, next) => {
+    try {
+      const parsed = loginInputSchema.parse(req.body);
+      const result = await service.login(parsed);
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post("/api/auth/logout", requireAuth, async (req, res, next) => {
+    try {
+      const tokens = await service.listTokens(req.user!.id);
+      const webToken = tokens.find((t) => !t.revokedAt && t.label === "web-session");
+      if (webToken) {
+        await service.revokeToken(req.user!.id, webToken.id);
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Exact automated eval test contract:
+  // POST /api/eval/token { diet, allergens, city, budget } -> { token }
+  app.post("/api/eval/token", evalLimiter, async (req, res, next) => {
+    try {
+      const parsed = evalTokenInputSchema.parse(req.body);
+      const { token } = await service.createEvalUserAndToken(parsed);
+      res.status(201).json({ token });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ---- Profile & Tokens ----
+  app.get("/api/profile", requireAuth, async (req, res, next) => {
+    try {
+      res.json(await service.getProfile(req.user!.id));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.patch("/api/profile", requireAuth, async (req, res, next) => {
+    try {
+      const parsed = updateProfileInputSchema.parse(req.body);
+      res.json(await service.updateProfile(req.user!.id, parsed));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get("/api/tokens", requireAuth, async (req, res, next) => {
+    try {
+      res.json({ tokens: await service.listTokens(req.user!.id) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post("/api/tokens", requireAuth, async (req, res, next) => {
+    try {
+      const label = z.object({ label: z.string().min(1).max(60).default("mcp-client") }).parse(req.body ?? {}).label;
+      const token = await service.issueToken(req.user!.id, label);
+      res.status(201).json({ token, label });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.delete("/api/tokens/:id", requireAuth, async (req, res, next) => {
+    try {
+      const ok = await service.revokeToken(req.user!.id, String(req.params.id));
+      if (!ok) {
+        throw new CommerceError("NOT_FOUND", "Token not found.", 404);
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ---- Catalog ----
+  app.get("/api/restaurants", requireAuth, async (req, res, next) => {
+    try {
+      const parsed = searchRestaurantsInputSchema.parse({
+        city: typeof req.query.city === "string" ? req.query.city : undefined,
+        cuisine: typeof req.query.cuisine === "string" ? req.query.cuisine : undefined,
+        query: typeof req.query.query === "string" ? req.query.query : undefined,
+        vegOnly: req.query.vegOnly === "true" ? true : undefined,
+        jainOnly: req.query.jainOnly === "true" ? true : undefined,
+        openOnly: req.query.openOnly === "true" ? true : undefined,
+        maxPrice: req.query.maxPrice ? Number(req.query.maxPrice) : undefined,
+        minRating: req.query.minRating ? Number(req.query.minRating) : undefined,
+        maxEtaMinutes: req.query.maxEtaMinutes ? Number(req.query.maxEtaMinutes) : undefined,
+        limit: req.query.limit ? Number(req.query.limit) : undefined
+      });
+      const restaurants = await service.searchRestaurants(req.user!.id, parsed);
+      res.json({ count: restaurants.length, restaurants });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get("/api/restaurants/:id/menu", requireAuth, async (req, res, next) => {
+    try {
+      const result = await service.getMenu(req.user!.id, String(req.params.id), {
+        query: typeof req.query.query === "string" ? req.query.query : undefined,
+        maxPrice: req.query.maxPrice ? Number(req.query.maxPrice) : undefined,
+        spicyMin: req.query.spicyMin ? Number(req.query.spicyMin) : undefined
+      });
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ---- Cart ----
+  app.get("/api/cart", requireAuth, async (req, res, next) => {
+    try {
+      res.json(await service.viewCart(req.user!.id));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post("/api/cart/items", requireAuth, async (req, res, next) => {
+    try {
+      const parsed = addToCartInputSchema.parse(req.body);
+      const result = await service.addToCart(req.user!.id, parsed);
+      res.status(result.added ? 200 : 409).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.patch("/api/cart/items/:dishId", requireAuth, async (req, res, next) => {
+    try {
+      const { quantity } = z.object({ quantity: z.number().int().min(0).max(50) }).parse(req.body);
+      res.json(await service.updateCartItemQuantity(req.user!.id, String(req.params.dishId), quantity));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.delete("/api/cart", requireAuth, async (req, res, next) => {
+    try {
+      res.json(await service.clearCart(req.user!.id));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ---- Orders ----
+  app.post("/api/orders/preview", requireAuth, async (req, res, next) => {
+    try {
+      const parsed = previewOrderInputSchema.parse(req.body ?? {});
+      const result = await service.previewOrder(req.user!.id, parsed);
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post("/api/orders", requireAuth, async (req, res, next) => {
+    try {
+      const parsed = placeOrderInputSchema.parse(req.body);
+      const order = await service.placeOrder(req.user!.id, parsed);
+      res.status(201).json(order);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get("/api/orders", requireAuth, async (req, res, next) => {
+    try {
+      res.json({ orders: await service.listOrders(req.user!.id) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get("/api/orders/:id", requireAuth, async (req, res, next) => {
+    try {
+      res.json(await service.trackOrder(req.user!.id, String(req.params.id)));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post("/api/orders/:id/cancel", requireAuth, async (req, res, next) => {
+    try {
+      res.json(await service.cancelOrder(req.user!.id, String(req.params.id)));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ---- Streamable HTTP MCP Endpoint (/mcp) ----
+  // Stateless per-request transport bound strictly to the authenticated bearer user.
+  app.post("/mcp", requireAuth, async (req, res) => {
+    const server = createUserMcpServer(service, req.user!.id);
+    const transport = new StreamableHTTPServerTransport({
+      sessionIdGenerator: undefined
+    });
+    res.on("close", () => {
+      void transport.close();
+      void server.close();
+    });
+    try {
+      await server.connect(transport);
+      await transport.handleRequest(req, res, req.body);
+    } catch (err) {
+      console.error("MCP transport error:", err);
+      if (!res.headersSent) {
+        res.status(500).json({
+          jsonrpc: "2.0",
+          error: { code: -32603, message: "Internal MCP server error." },
+          id: null
+        });
+      }
+    }
+  });
+
+  app.get("/mcp", (_req, res) => {
+    res.status(405).json({
+      jsonrpc: "2.0",
+      error: { code: -32000, message: "Method not allowed. Use POST /mcp with a Bearer token." },
+      id: null
+    });
+  });
+
+  app.delete("/mcp", (_req, res) => {
+    res.status(405).json({
+      jsonrpc: "2.0",
+      error: { code: -32000, message: "Stateless MCP server: sessions are not persisted." },
+      id: null
+    });
+  });
+
+  // Central error handler
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof ZodError) {
+      res.status(400).json({
+        error: {
+          code: "VALIDATION_ERROR",
+          message: "Invalid request payload.",
+          issues: err.issues
+        }
+      });
+      return;
+    }
+    if (err instanceof CommerceError) {
+      res.status(err.statusCode).json({
+        error: {
+          code: err.code,
+          message: err.message,
+          ...(err.details ? { details: err.details } : {})
+        }
+      });
+      return;
+    }
+    console.error("Unhandled server error:", err);
+    res.status(500).json({
+      error: { code: "INTERNAL_ERROR", message: "Unexpected server error." }
+    });
+  });
+
+  return app;
+}

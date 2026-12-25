@@ -4,6 +4,8 @@
   "type": "module",
   "main": "./dist/index.js",
   "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "node dist/index.js",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "db:generate": "drizzle-kit generate",
@@ -11,15 +13,21 @@
     "db:seed": "tsx src/db/seed.ts"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@twiggy/shared": "*",
     "bcryptjs": "3.0.2",
+    "cors": "2.8.5",
     "dotenv": "16.5.0",
     "drizzle-orm": "0.45.4",
+    "express": "5.2.1",
+    "express-rate-limit": "8.2.1",
     "pg": "8.16.0",
     "zod": "3.25.76"
   },
   "devDependencies": {
     "@types/bcryptjs": "2.4.6",
+    "@types/cors": "2.8.19",
+    "@types/express": "5.0.6",
     "@types/pg": "8.15.2",
     "drizzle-kit": "0.31.1",
     "tsx": "4.19.4"
