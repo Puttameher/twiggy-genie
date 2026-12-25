@@ -56,3 +56,21 @@ An LLM can be tricked by a user message or a prompt injection inside restaurant 
 3. **Express REST API (`apps/server/src/app.ts`):** Provides `/health`, rate-limited `/api/auth/signup`, `/api/auth/login`, `/api/auth/logout`, `/api/profile`, `/api/tokens` (list/create/revoke bearer tokens), `/api/restaurants`, `/api/restaurants/:id/menu`, `/api/cart`, `/api/orders/preview`, `/api/orders`, `/api/orders/:id/cancel`, and the exact automated eval contract:
    - `POST /api/eval/token` with `{ diet, allergens, city, budget }` → creates a fresh isolated user and returns `{ token }`.
 4. **Thin MCP layer:** Every MCP tool delegates straight to `CommerceService` — zero duplicated business or safety logic.
+
+---
+
+## Phase 5: Genie Agent & Server-Enforced Confirmation Gate
+
+### What we built and why
+1. **Model provider factory (`apps/server/src/agent/provider.ts`):** Uses `ai@7.1.20` with pinned providers (`@ai-sdk/google@4.0.149`, `@ai-sdk/groq@4.0.102`, `@ai-sdk/openai-compatible@3.0.112` for OpenRouter). Selected via `LLM_PROVIDER` and `LLM_MODEL` env vars with a clean 503 error if the key is missing.
+2. **Genie agent (`apps/server/src/agent/genieAgent.ts`):** Connects to `/mcp` using `@ai-sdk/mcp@2.0.122` (`createMCPClient`) authenticated with the logged-in user's own bearer token. It has **no direct database access** — it can only use the 8 MCP tools.
+3. **Server-enforced confirmation gate (`apps/server/src/agent/confirmationGate.ts`):** Wraps the MCP tools passed to `generateText` so that even if a prompt injection or hallucination tells the model to bypass checks:
+   - `place_order` is blocked in code unless a previous turn returned that exact `confirmationId` via `preview_order` **and** the new user turn has explicit affirmative intent (or a UI Confirm click).
+   - `ackOverBudget: true` is blocked in code until a previous turn warned `OVER_BUDGET` **and** the user explicitly acknowledged it.
+   - `ackHighValue: true` is blocked in code until a previous turn warned `HIGH_VALUE` (> ₹2,000) **and** the user explicitly acknowledged it.
+4. **Chat endpoint (`POST /api/agent/chat`):** Tracks per-user gate state, returns Genie's reply, the readable `toolTrace` (including any `blockedByGate: true` entries), token usage, latency, and the live server-verified `cart` for the Safety Receipt UI.
+
+### How the agent decides to ask or act
+- **Act immediately** when a wrong guess is cheap and reversible: searching restaurants, reading menus, checking cart status, or tracking orders.
+- **Ask exactly one concise clarifying question** when ambiguity changes what gets bought or spent — for example *"something nice"* or *"make it two"* with an empty cart.
+- **Never guess past safety or confirmation:** It always shows at most 3 choices, refuses to relax budget/ETA/diet/allergens, previews the order, and waits for a new user turn (enforced in code by the confirmation gate).

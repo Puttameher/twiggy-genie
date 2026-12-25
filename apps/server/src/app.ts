@@ -16,6 +16,8 @@ import {
 } from "@twiggy/shared";
 import { CommerceError } from "./lib/errors.js";
 import { createUserMcpServer } from "./mcp/server.js";
+import { runGenieTurn } from "./agent/genieAgent.js";
+import type { TurnGateState } from "./agent/confirmationGate.js";
 import type { CommerceService } from "./services/commerceService.js";
 
 declare global {
@@ -304,6 +306,80 @@ export function createApp(
   app.post("/api/orders/:id/cancel", requireAuth, async (req, res, next) => {
     try {
       res.json(await service.cancelOrder(req.user!.id, String(req.params.id)));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ---- Genie Agent ----
+  const agentGateStates = new Map<string, TurnGateState>();
+
+  const chatRequestSchema = z.object({
+    messages: z
+      .array(
+        z.object({
+          role: z.enum(["user", "assistant"]),
+          content: z.string().min(1).max(4000)
+        })
+      )
+      .min(1)
+      .max(40),
+    signals: z
+      .object({
+        confirmOrderClick: z.boolean().optional(),
+        ackOverBudgetClick: z.boolean().optional(),
+        ackHighValueClick: z.boolean().optional()
+      })
+      .optional(),
+    resetGate: z.boolean().optional()
+  });
+
+  app.post("/api/agent/chat", requireAuth, authLimiter, async (req, res, next) => {
+    try {
+      const parsed = chatRequestSchema.parse(req.body);
+      const token = extractBearer(req)!;
+      const userId = req.user!.id;
+
+      const priorGateState: TurnGateState = parsed.resetGate
+        ? {
+            pendingConfirmationId: null,
+            sawOverBudgetWarning: false,
+            sawHighValueWarning: false
+          }
+        : agentGateStates.get(userId) ?? {
+            pendingConfirmationId: null,
+            sawOverBudgetWarning: false,
+            sawHighValueWarning: false
+          };
+
+      const mcpUrl =
+        process.env.MCP_SERVER_URL?.trim() ||
+        `${req.protocol}://${req.get("host")}/mcp`;
+
+      const result = await runGenieTurn({
+        mcpUrl,
+        bearerToken: token,
+        user: req.user!,
+        messages: parsed.messages.map((m) => ({
+          role: m.role,
+          content: m.content
+        })),
+        priorGateState,
+        signals: parsed.signals
+      });
+
+      agentGateStates.set(userId, result.gateState);
+      const cart = await service.viewCart(userId);
+      res.json({
+        text: result.text,
+        toolTrace: result.toolTrace,
+        gateState: result.gateState,
+        usage: result.usage,
+        provider: result.provider,
+        modelId: result.modelId,
+        latencyMs: result.latencyMs,
+        cart
+      });
     } catch (err) {
       next(err);
     }
