@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build shared and server
+        run: npm run build -w @twiggy/shared && npm run build -w @twiggy/server
+
+      - name: Run Vitest unit & MCP integration tests
+        run: npm test
+
+      - name: Build Next.js web app
+        run: npm run build -w @twiggy/web

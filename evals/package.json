@@ -1,0 +1,15 @@
+{
+  "name": "@twiggy/evals",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "eval": "tsx src/runEval.ts"
+  },
+  "dependencies": {
+    "@twiggy/shared": "*"
+  },
+  "devDependencies": {
+    "tsx": "4.19.4"
+  }
+}

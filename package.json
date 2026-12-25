@@ -9,10 +9,11 @@
     "evals"
   ],
   "scripts": {
-    "build": "npm run build -w @twiggy/shared && npm run build -w @twiggy/server",
-    "typecheck": "npm run typecheck -w @twiggy/shared && npm run typecheck -w @twiggy/server",
+    "build": "npm run build -w @twiggy/shared && npm run build -w @twiggy/server && npm run build -w @twiggy/web",
+    "typecheck": "npm run typecheck -w @twiggy/shared && npm run typecheck -w @twiggy/server && npm run typecheck -w @twiggy/web",
     "test": "vitest run",
     "test:watch": "vitest",
+    "eval": "npm run eval -w @twiggy/evals",
     "db:generate": "npm run db:generate -w @twiggy/server",
     "db:migrate": "npm run db:migrate -w @twiggy/server",
     "db:seed": "npm run db:seed -w @twiggy/server"

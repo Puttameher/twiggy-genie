@@ -91,3 +91,15 @@ An LLM can be tricked by a user message or a prompt injection inside restaurant 
    - `/orders` — Auto-refreshing clock-derived order lifecycle tracker with Cancel enabled only before `PREPARING`.
    - `/profile` — Edit safety profile immediately.
    - `/connect` — Issue and revoke hashed MCP bearer tokens and copy ready-to-paste Cursor / Claude Desktop JSON config.
+
+---
+
+## Phase 7 & 9: Eval Harness, CI, README & Architecture
+
+### What we built and why
+1. **Eval harness (`evals/src/runEval.ts`):** Runs all 40 intents from `data/twiggy_genie_v1/intents.json` via `npm run eval`. For every intent, it creates a fresh isolated user via `POST /api/eval/token`, sends the prompt to `POST /api/agent/chat`, and judges **database state** (cart contents, diet compliance, allergen compliance, orders placed without confirmation), never fragile wording matching. Reports task success %, constraint violations (target `0`), average tool calls, median & p95 latency, and total token usage into `evals/results/latest.json`.
+2. **GitHub Actions CI (`.github/workflows/ci.yml`):** Automatically builds `@twiggy/shared`, `@twiggy/server`, and `@twiggy/web` and runs `npm test` on every push and PR.
+3. **Documentation (`README.md`, `ARCHITECTURE.md`):** Fresh-clone setup, MCP Inspector & Cursor/Claude Desktop config, eval contract, deployment blueprints, and documented ETA/security boundaries.
+
+### Status of real eval failure log
+The eval harness is built and ready, but has **not yet been run against a live LLM API key**. Once you add `DATABASE_URL` and `GEMINI_API_KEY` (or `GROQ_API_KEY` / `OPENROUTER_API_KEY`) to `.env` and run `npm run eval`, we will inspect the real JSON report and log any real failure and its fix here.
