@@ -303,6 +303,50 @@ export function createApp(
     }
   });
 
+  // Live order status stream over SSE (Extra #1)
+  app.get("/api/orders/:id/stream", requireAuth, async (req, res, next) => {
+    try {
+      const orderId = String(req.params.id);
+      const userId = req.user!.id;
+      const initial = await service.trackOrder(userId, orderId);
+
+      res.setHeader("Content-Type", "text/event-stream");
+      res.setHeader("Cache-Control", "no-cache");
+      res.setHeader("Connection", "keep-alive");
+      res.flushHeaders?.();
+
+      const send = (payload: unknown) => {
+        res.write(`data: ${JSON.stringify(payload)}\n\n`);
+      };
+
+      send(initial);
+      if (initial.status === "DELIVERED" || initial.status === "CANCELLED") {
+        res.end();
+        return;
+      }
+
+      const timer = setInterval(async () => {
+        try {
+          const current = await service.trackOrder(userId, orderId);
+          send(current);
+          if (current.status === "DELIVERED" || current.status === "CANCELLED") {
+            clearInterval(timer);
+            res.end();
+          }
+        } catch {
+          clearInterval(timer);
+          res.end();
+        }
+      }, 2000);
+
+      req.on("close", () => {
+        clearInterval(timer);
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   app.post("/api/orders/:id/cancel", requireAuth, async (req, res, next) => {
     try {
       res.json(await service.cancelOrder(req.user!.id, String(req.params.id)));
