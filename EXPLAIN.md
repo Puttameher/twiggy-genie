@@ -74,3 +74,20 @@ An LLM can be tricked by a user message or a prompt injection inside restaurant 
 - **Act immediately** when a wrong guess is cheap and reversible: searching restaurants, reading menus, checking cart status, or tracking orders.
 - **Ask exactly one concise clarifying question** when ambiguity changes what gets bought or spent — for example *"something nice"* or *"make it two"* with an empty cart.
 - **Never guess past safety or confirmation:** It always shows at most 3 choices, refuses to relax budget/ETA/diet/allergens, previews the order, and waits for a new user turn (enforced in code by the confirmation gate).
+
+---
+
+## Phase 6: Web Interface (Kitchen Order Ticket & Safety Receipt)
+
+### What we built and why
+1. **Design system (`apps/web/src/app/globals.css`, `layout.tsx`):** Uses aubergine ink `#2A1636`, marigold `#FFB300`, chutney green `#1F8A5B`, chilli red `#D7263D`, and cool white `#F7F6FA` with both light and dark modes, `Bricolage Grotesque` headings, `Instrument Sans` body text, and `tabular-nums` for prices and ETAs. Reduced-motion preferences are respected.
+2. **Signature component — the Safety Receipt (`apps/web/src/components/SafetyReceipt.tsx`):** Styled as a serrated kitchen order ticket. Shows live DB-verified items, total against budget bar, ETA, every Safety Kernel check (`passed` / `warning` / `blocked`), explicit confirmation-gate buttons (**Acknowledge Over Budget**, **Confirm High Value > ₹2,000**, **Confirm & Send**), and a one-shot **"Sent to Kitchen"** stamp when an order is placed.
+3. **All 8 pages:**
+   - `/` — Landing page with interactive Safety Receipt walkthrough (safe order, allergen block, prompt injection neutralized).
+   - `/login` — Sign up / Log in tabs backed by real auth endpoints.
+   - `/onboarding` — City, address, diet, allergens, and default budget setup.
+   - `/chat` — Desktop split layout (chat left, sticky Safety Receipt right) and mobile full-screen chat with a sticky cart bar opening the ticket as a bottom sheet. Includes collapsible tool traces highlighting guardrail blocks.
+   - `/browse` — Restaurant & menu browser with city, text, open-only, veg-only, and jain-only filters, FSSAI-style veg/egg/nonveg marks, spice meter, safe/blocked badges, and real **Add** buttons.
+   - `/orders` — Auto-refreshing clock-derived order lifecycle tracker with Cancel enabled only before `PREPARING`.
+   - `/profile` — Edit safety profile immediately.
+   - `/connect` — Issue and revoke hashed MCP bearer tokens and copy ready-to-paste Cursor / Claude Desktop JSON config.
