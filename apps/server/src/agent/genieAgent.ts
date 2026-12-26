@@ -1,5 +1,5 @@
 import { createMCPClient } from "@ai-sdk/mcp";
-import { generateText, stepCountIs, type ModelMessage, type ToolSet } from "ai";
+import { generateText, stepCountIs, streamText, type ModelMessage, type ToolSet } from "ai";
 import type { UserProfile } from "@twiggy/shared";
 import {
   checkPlaceOrderGate,
@@ -157,6 +157,127 @@ function wrapToolsWithGate(
   }
 
   return wrapped;
+}
+
+export type GenieStreamEvent =
+  | { type: "tool-call"; toolName: string; input: Record<string, unknown> }
+  | { type: "tool-result"; toolName: string; blockedByGate: boolean; durationMs: number; outputSummary: unknown }
+  | { type: "text-delta"; text: string }
+  | {
+      type: "done";
+      text: string;
+      toolTrace: ToolTraceEntry[];
+      gateState: TurnGateState;
+      usage: { inputTokens: number; outputTokens: number; totalTokens: number };
+      provider: string;
+      modelId: string;
+      latencyMs: number;
+    };
+
+/**
+ * Streams one conversational turn of Genie (G1: live text deltas + tool-call trace)
+ * using ONLY the authenticated MCP tools.
+ */
+export async function streamGenieTurn(
+  input: AgentTurnInput,
+  onEvent: (event: GenieStreamEvent) => void
+): Promise<AgentTurnOutput> {
+  const started = Date.now();
+  const { model, provider, modelId } = resolveLanguageModel();
+  const userText = getLastUserText(input.messages);
+  const toolTrace: ToolTraceEntry[] = [];
+  let nextGateState: TurnGateState = { ...input.priorGateState };
+
+  const mcpClient = await createMCPClient({
+    transport: {
+      type: "http",
+      url: input.mcpUrl,
+      headers: {
+        Authorization: `Bearer ${input.bearerToken}`
+      }
+    }
+  });
+
+  try {
+    const rawTools = await mcpClient.tools();
+    const baseWrapped = wrapToolsWithGate(
+      rawTools as unknown as ToolSet,
+      input.priorGateState,
+      userText,
+      input.signals ?? {},
+      toolTrace,
+      (s) => {
+        nextGateState = s;
+      }
+    );
+
+    // Emit live tool-call and tool-result events as tools execute
+    const streamingTools: ToolSet = {};
+    for (const [toolName, toolDef] of Object.entries(baseWrapped)) {
+      const exec = (toolDef as { execute?: (args: unknown, opts: unknown) => Promise<unknown> }).execute;
+      if (typeof exec !== "function") {
+        streamingTools[toolName] = toolDef;
+        continue;
+      }
+      streamingTools[toolName] = {
+        ...toolDef,
+        execute: async (rawArgs: unknown, opts: unknown) => {
+          const args = (rawArgs && typeof rawArgs === "object"
+            ? rawArgs
+            : {}) as Record<string, unknown>;
+          onEvent({ type: "tool-call", toolName, input: args });
+          const traceBefore = toolTrace.length;
+          const result = await exec(rawArgs, opts);
+          const entry = toolTrace[traceBefore];
+          if (entry) {
+            onEvent({
+              type: "tool-result",
+              toolName,
+              blockedByGate: entry.blockedByGate,
+              durationMs: entry.durationMs,
+              outputSummary: entry.outputSummary
+            });
+          }
+          return result;
+        }
+      } as ToolSet[string];
+    }
+
+    const result = streamText({
+      model,
+      system: buildGenieSystemPrompt(input.user),
+      messages: input.messages,
+      tools: streamingTools,
+      stopWhen: stepCountIs(input.maxSteps ?? 8)
+    });
+
+    let fullText = "";
+    for await (const delta of result.textStream) {
+      fullText += delta;
+      onEvent({ type: "text-delta", text: delta });
+    }
+
+    const usageRaw = await result.usage;
+    const inputTokens = usageRaw?.inputTokens ?? 0;
+    const outputTokens = usageRaw?.outputTokens ?? 0;
+    const output: AgentTurnOutput = {
+      text: fullText,
+      toolTrace,
+      gateState: nextGateState,
+      usage: {
+        inputTokens,
+        outputTokens,
+        totalTokens: inputTokens + outputTokens
+      },
+      provider,
+      modelId,
+      latencyMs: Date.now() - started
+    };
+    onEvent({ type: "done", ...output });
+    return output;
+  } finally {
+    await mcpClient.close();
+  }
 }
 
 /**

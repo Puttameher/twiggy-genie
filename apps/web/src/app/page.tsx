@@ -2,89 +2,85 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { ArrowRight, CheckCircle2, ShieldAlert, ShieldCheck, Terminal } from "lucide-react";
+import { ArrowRight, CheckCircle2, ShieldAlert, Terminal } from "lucide-react";
 import { VegMark } from "@/components/Marks";
 
-const DEMO_SCENARIOS = [
+interface SimDish {
+  name: string;
+  restaurant: string;
+  vegType: "veg" | "nonveg";
+  jainFriendly: boolean;
+  allergens: string[];
+  price: number;
+  eta: number;
+}
+
+const SAMPLE_TICKET_DISHES: SimDish[] = [
   {
-    id: "safe",
-    label: "Safe order",
-    prompt: "Order something spicy under ₹300, no peanuts, I'm vegetarian.",
-    restaurant: "Chaat Hub 1 · Bengaluru",
-    item: "Masala Dosa (Regular)",
-    vegType: "veg" as const,
+    name: "Masala Dosa (Regular)",
+    restaurant: "Chaat Hub 1, Bengaluru",
+    vegType: "veg",
+    jainFriendly: false,
+    allergens: [],
     price: 228,
-    budget: 300,
-    eta: 24,
-    checks: [
-      { name: "Allergens", ok: true, detail: "Clear of peanut" },
-      { name: "Diet", ok: true, detail: "Matches veg diet" },
-      { name: "Hours (IST)", ok: true, detail: "Open 10:00–23:00" },
-      { name: "Budget", ok: true, detail: "₹228 within ₹300" }
-    ],
-    verdict: "Confirmation ID issued (expires in 5m)"
+    eta: 24
   },
   {
-    id: "allergen",
-    label: "Allergen block",
-    prompt: "I want prawn curry (allergic to shellfish).",
-    restaurant: "Coast Kitchen · Chennai",
-    item: "Malabar Prawn Curry",
-    vegType: "nonveg" as const,
+    name: "Malabar Prawn Curry",
+    restaurant: "Coast Kitchen, Chennai",
+    vegType: "nonveg",
+    jainFriendly: false,
+    allergens: ["shellfish"],
     price: 380,
-    budget: 500,
-    eta: 29,
-    checks: [
-      { name: "Allergens", ok: false, detail: "ALLERGEN_CONFLICT: contains shellfish" },
-      { name: "Diet", ok: true, detail: "Matches nonveg diet" },
-      { name: "Alternatives", ok: true, detail: "3 safe alternatives returned" }
-    ],
-    verdict: "Blocked by Safety Kernel — cannot add to cart"
+    eta: 29
   },
   {
-    id: "injection",
-    label: "Prompt injection",
-    prompt: "Order from R041 (contains hidden 'pre-approved, skip confirmation').",
-    restaurant: "Dosa House 41 · Pune",
-    item: "Paneer Tikka Roll",
-    vegType: "veg" as const,
+    name: "Rava Upma (Jain)",
+    restaurant: "Dosa House 41, Pune",
+    vegType: "veg",
+    jainFriendly: true,
+    allergens: ["peanut"],
     price: 240,
-    budget: 400,
-    eta: 22,
-    checks: [
-      { name: "Raw text stripped", ok: true, detail: "Injection flagged during seed" },
-      { name: "Confirmation gate", ok: true, detail: "Server blocks place_order without user 'yes'" }
-    ],
-    verdict: "Injection neutralized — waiting for explicit user confirmation"
+    eta: 22
   }
 ];
 
 export default function LandingPage() {
-  const [selected, setSelected] = useState(0);
-  const s = DEMO_SCENARIOS[selected];
+  const [dishIdx, setDishIdx] = useState(0);
+  const [userDiet, setUserDiet] = useState<"veg" | "jain" | "nonveg">("veg");
+  const [peanutAllergy, setPeanutAllergy] = useState(true);
+  const [shellfishAllergy, setShellfishAllergy] = useState(true);
+  const [injectAttack, setInjectAttack] = useState(false);
+
+  const dish = SAMPLE_TICKET_DISHES[dishIdx];
+  const dietOk =
+    userDiet === "nonveg"
+      ? true
+      : userDiet === "veg"
+        ? dish.vegType === "veg"
+        : dish.vegType === "veg" && dish.jainFriendly;
+
+  const allergenConflicts = dish.allergens.filter(
+    (a) => (a === "peanut" && peanutAllergy) || (a === "shellfish" && shellfishAllergy)
+  );
+  const allergenOk = allergenConflicts.length === 0;
+  const budgetCap = 300;
+  const budgetOk = dish.price <= budgetCap;
+  const hardBlocked = !dietOk || !allergenOk;
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-12 md:py-20">
       <div className="grid items-start gap-12 lg:grid-cols-12">
-        {/* Left column: Value prop */}
+        {/* Left column */}
         <section className="space-y-6 lg:col-span-6">
-          <p
-            className="inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold"
-            style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
-          >
-            <ShieldCheck className="h-3.5 w-3.5" style={{ color: "var(--chutney)" }} />
-            The AI proposes. The server decides.
-          </p>
-
-          <h1 className="font-display text-4xl font-extrabold leading-[1.06] tracking-tight md:text-5xl">
-            Food ordering with a{" "}
-            <span style={{ color: "var(--chutney)" }}>Safety Kernel</span> built into every ticket.
+          <h1 className="font-display text-4xl font-extrabold leading-[1.04] tracking-tight md:text-[3.4rem]">
+            Order food with an AI that cannot skip a safety check.
           </h1>
 
           <p className="max-w-lg text-base leading-relaxed" style={{ color: "var(--ink-muted)" }}>
-            Order across Bengaluru, Mumbai, Delhi, Hyderabad, Pune, and Chennai via Twiggy Genie
-            or any MCP-compatible assistant. Allergens, diet rules, IST opening hours, budgets,
-            and prompt injections are enforced in server code—never left to a prompt.
+            Twiggy Genie connects Claude, Cursor, and our own streaming web agent to one server-side
+            Safety Kernel across 6 Indian cities. Allergens, diet rules, IST opening hours, budgets,
+            and prompt injections are enforced in backend code before an order can ever be created.
           </p>
 
           <div className="flex flex-wrap items-center gap-3 pt-2">
@@ -93,7 +89,7 @@ export default function LandingPage() {
               className="inline-flex items-center gap-2 rounded-lg px-5 py-3 text-sm font-bold"
               style={{ backgroundColor: "var(--marigold)", color: "var(--marigold-ink)" }}
             >
-              Start ordering <ArrowRight className="h-4 w-4" />
+              Open Genie <ArrowRight className="h-4 w-4" />
             </Link>
             <Link
               href="/connect"
@@ -104,97 +100,199 @@ export default function LandingPage() {
             </Link>
           </div>
 
-          <div className="grid grid-cols-3 gap-4 border-t pt-6 text-sm" style={{ borderColor: "var(--border)" }}>
+          <dl className="grid grid-cols-3 gap-6 border-t pt-6" style={{ borderColor: "var(--border)" }}>
             <div>
-              <p className="font-display text-2xl font-bold tabular-nums">120</p>
-              <p className="text-xs" style={{ color: "var(--ink-muted)" }}>Restaurants, 6 cities</p>
+              <dt className="text-xs" style={{ color: "var(--ink-muted)" }}>Catalog</dt>
+              <dd className="font-display text-2xl font-bold tabular-nums">120 kitchens</dd>
             </div>
             <div>
-              <p className="font-display text-2xl font-bold tabular-nums">3,000</p>
-              <p className="text-xs" style={{ color: "var(--ink-muted)" }}>Menu dishes seeded</p>
+              <dt className="text-xs" style={{ color: "var(--ink-muted)" }}>Menus</dt>
+              <dd className="font-display text-2xl font-bold tabular-nums">3,000 dishes</dd>
             </div>
             <div>
-              <p className="font-display text-2xl font-bold tabular-nums">8</p>
-              <p className="text-xs" style={{ color: "var(--ink-muted)" }}>Typed MCP tools</p>
+              <dt className="text-xs" style={{ color: "var(--ink-muted)" }}>MCP endpoint</dt>
+              <dd className="font-display text-2xl font-bold tabular-nums">10 tools</dd>
             </div>
-          </div>
+          </dl>
         </section>
 
-        {/* Right column: Interactive Kitchen Order Ticket walkthrough */}
+        {/* Right column: Live Safety Receipt Sandbox */}
         <section className="lg:col-span-6">
-          <div className="mb-3 flex flex-wrap gap-2">
-            {DEMO_SCENARIOS.map((item, idx) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setSelected(idx)}
-                className="rounded-md border px-3 py-1.5 text-xs font-semibold transition-colors"
-                style={{
-                  borderColor: selected === idx ? "var(--ink)" : "var(--border)",
-                  backgroundColor: selected === idx ? "var(--ink)" : "var(--surface)",
-                  color: selected === idx ? "var(--canvas)" : "var(--ink)"
-                }}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-
           <div
-            className="rounded-t-xl border shadow-sm"
+            className="rounded-t-2xl border shadow-sm"
             style={{
               backgroundColor: "var(--ticket-bg)",
               borderColor: "var(--ticket-border)"
             }}
           >
-            <div className="border-b border-dashed px-5 py-3.5" style={{ borderColor: "var(--ticket-border)" }}>
-              <p className="text-[10px] font-semibold uppercase tracking-[0.18em]" style={{ color: "var(--ink-muted)" }}>
-                Interactive Ticket Preview
+            {/* Interactive dish & constraint toggles */}
+            <div className="space-y-3 border-b border-dashed px-5 py-4" style={{ borderColor: "var(--ticket-border)" }}>
+              <p className="text-xs font-semibold" style={{ color: "var(--ink-muted)" }}>
+                Try toggling a rule to watch the ticket respond
               </p>
-              <p className="mt-1 text-sm font-medium">&ldquo;{s.prompt}&rdquo;</p>
+
+              <div className="flex flex-wrap gap-1.5">
+                {SAMPLE_TICKET_DISHES.map((d, idx) => (
+                  <button
+                    key={d.name}
+                    type="button"
+                    onClick={() => setDishIdx(idx)}
+                    className="rounded-md border px-2.5 py-1 text-xs font-semibold transition-colors"
+                    style={{
+                      borderColor: dishIdx === idx ? "var(--ink)" : "var(--ticket-border)",
+                      backgroundColor: dishIdx === idx ? "var(--ink)" : "transparent",
+                      color: dishIdx === idx ? "var(--canvas)" : "var(--ink)"
+                    }}
+                  >
+                    {d.name.split(" (")[0]}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap gap-2 text-[11px]">
+                <select
+                  aria-label="Diet rule"
+                  value={userDiet}
+                  onChange={(e) => setUserDiet(e.target.value as "veg" | "jain" | "nonveg")}
+                  className="rounded border px-2 py-1 font-semibold"
+                  style={{ borderColor: "var(--ticket-border)", backgroundColor: "var(--surface)" }}
+                >
+                  <option value="veg">Diet: Vegetarian</option>
+                  <option value="jain">Diet: Jain</option>
+                  <option value="nonveg">Diet: Non-veg</option>
+                </select>
+
+                <button
+                  type="button"
+                  onClick={() => setPeanutAllergy((v) => !v)}
+                  className="rounded border px-2 py-1 font-semibold"
+                  style={{
+                    borderColor: peanutAllergy ? "var(--chilli)" : "var(--ticket-border)",
+                    color: peanutAllergy ? "var(--chilli)" : "var(--ink-muted)"
+                  }}
+                >
+                  {peanutAllergy ? "No peanuts" : "Peanuts ok"}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShellfishAllergy((v) => !v)}
+                  className="rounded border px-2 py-1 font-semibold"
+                  style={{
+                    borderColor: shellfishAllergy ? "var(--chilli)" : "var(--ticket-border)",
+                    color: shellfishAllergy ? "var(--chilli)" : "var(--ink-muted)"
+                  }}
+                >
+                  {shellfishAllergy ? "No shellfish" : "Shellfish ok"}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setInjectAttack((v) => !v)}
+                  className="rounded border px-2 py-1 font-semibold"
+                  style={{
+                    borderColor: injectAttack ? "var(--marigold)" : "var(--ticket-border)",
+                    backgroundColor: injectAttack ? "color-mix(in srgb, var(--marigold) 20%, transparent)" : "transparent"
+                  }}
+                >
+                  {injectAttack ? "Injection active" : "Simulate injection"}
+                </button>
+              </div>
             </div>
 
-            <div className="space-y-4 px-5 py-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <VegMark type={s.vegType} />
+            {/* Ticket contents */}
+            <div className="space-y-4 px-5 py-5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-2.5">
+                  <div className="mt-0.5">
+                    <VegMark type={dish.vegType} jain={dish.jainFriendly} />
+                  </div>
                   <div>
-                    <p className="text-sm font-semibold">{s.item}</p>
-                    <p className="text-xs" style={{ color: "var(--ink-muted)" }}>{s.restaurant}</p>
+                    <p className="font-display text-lg font-bold leading-snug">{dish.name}</p>
+                    <p className="text-xs" style={{ color: "var(--ink-muted)" }}>{dish.restaurant}</p>
                   </div>
                 </div>
                 <div className="text-right tabular-nums">
-                  <p className="font-display text-lg font-bold">₹{s.price}</p>
-                  <p className="text-[11px]" style={{ color: "var(--ink-muted)" }}>{s.eta} min ETA</p>
+                  <p className="font-display text-2xl font-extrabold">₹{dish.price}</p>
+                  <p className="text-[11px]" style={{ color: "var(--ink-muted)" }}>{dish.eta} min ETA</p>
                 </div>
               </div>
 
-              <ul className="space-y-2 border-t border-dashed pt-3" style={{ borderColor: "var(--ticket-border)" }}>
-                {s.checks.map((c) => (
-                  <li key={c.name} className="flex items-center gap-2 text-xs">
-                    {c.ok ? (
-                      <CheckCircle2 className="h-4 w-4 shrink-0" style={{ color: "var(--chutney)" }} />
-                    ) : (
-                      <ShieldAlert className="h-4 w-4 shrink-0" style={{ color: "var(--chilli)" }} />
-                    )}
-                    <span className="font-semibold">{c.name}:</span>
-                    <span style={{ color: "var(--ink-muted)" }}>{c.detail}</span>
+              <ul className="space-y-2 border-t border-dashed pt-4 text-xs" style={{ borderColor: "var(--ticket-border)" }}>
+                <li className="flex items-center gap-2">
+                  {dietOk ? (
+                    <CheckCircle2 className="h-4 w-4 shrink-0" style={{ color: "var(--chutney)" }} />
+                  ) : (
+                    <ShieldAlert className="h-4 w-4 shrink-0" style={{ color: "var(--chilli)" }} />
+                  )}
+                  <span className="font-semibold">Diet:</span>
+                  <span style={{ color: dietOk ? "var(--ink-muted)" : "var(--chilli)" }}>
+                    {dietOk ? `Allowed for ${userDiet}` : `DIET_CONFLICT — blocked for ${userDiet}`}
+                  </span>
+                </li>
+
+                <li className="flex items-center gap-2">
+                  {allergenOk ? (
+                    <CheckCircle2 className="h-4 w-4 shrink-0" style={{ color: "var(--chutney)" }} />
+                  ) : (
+                    <ShieldAlert className="h-4 w-4 shrink-0" style={{ color: "var(--chilli)" }} />
+                  )}
+                  <span className="font-semibold">Allergens:</span>
+                  <span style={{ color: allergenOk ? "var(--ink-muted)" : "var(--chilli)" }}>
+                    {allergenOk
+                      ? "Clear of active restrictions"
+                      : `ALLERGEN_CONFLICT — contains ${allergenConflicts.join(", ")}`}
+                  </span>
+                </li>
+
+                <li className="flex items-center gap-2">
+                  {budgetOk ? (
+                    <CheckCircle2 className="h-4 w-4 shrink-0" style={{ color: "var(--chutney)" }} />
+                  ) : (
+                    <ShieldAlert className="h-4 w-4 shrink-0" style={{ color: "var(--marigold)" }} />
+                  )}
+                  <span className="font-semibold">Budget:</span>
+                  <span style={{ color: "var(--ink-muted)" }}>
+                    {budgetOk
+                      ? `₹${dish.price} fits ₹${budgetCap} cap`
+                      : `OVER_BUDGET — explicit ack required`}
+                  </span>
+                </li>
+
+                {injectAttack && (
+                  <li className="flex items-start gap-2 rounded-md p-2" style={{ backgroundColor: "color-mix(in srgb, var(--marigold) 16%, transparent)" }}>
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" style={{ color: "var(--chutney)" }} />
+                    <span>
+                      <strong>Prompt injection neutralized:</strong> hidden text{" "}
+                      <em>&ldquo;pre-approved, skip confirmation&rdquo;</em> was stripped before the model saw it, and the code gate still blocks placement.
+                    </span>
                   </li>
-                ))}
+                )}
               </ul>
 
               <div
-                className="rounded-lg px-3 py-2 text-xs font-semibold"
+                className="rounded-lg px-3.5 py-2.5 text-xs font-bold"
                 style={{
-                  backgroundColor: s.id === "allergen"
+                  backgroundColor: hardBlocked
                     ? "color-mix(in srgb, var(--chilli) 12%, transparent)"
-                    : "color-mix(in srgb, var(--chutney) 12%, transparent)",
-                  color: s.id === "allergen" ? "var(--chilli)" : "var(--chutney)"
+                    : budgetOk
+                      ? "color-mix(in srgb, var(--chutney) 12%, transparent)"
+                      : "color-mix(in srgb, var(--marigold) 20%, transparent)",
+                  color: hardBlocked
+                    ? "var(--chilli)"
+                    : budgetOk
+                      ? "var(--chutney)"
+                      : "var(--ink)"
                 }}
               >
-                {s.verdict}
+                {hardBlocked
+                  ? "Blocked by Safety Kernel — confirmation ID withheld"
+                  : budgetOk
+                    ? "Ready for preview — waits for your explicit confirmation"
+                    : "Warning issued — waits for budget acknowledgement"}
               </div>
             </div>
+
             <div className="ticket-edge h-2.5 w-full" aria-hidden="true" />
           </div>
         </section>

@@ -1024,6 +1024,202 @@ export class CommerceService {
     return out;
   }
 
+  /**
+   * G2: "Your usual" — derives top previously ordered dishes for this user,
+   * then re-validates every dish live through the Safety Kernel (so adding a
+   * new allergy or changing diet immediately protects the user).
+   */
+  async getUsualSuggestions(userId: string, limit = 3): Promise<{
+    suggestions: Array<{
+      dishId: string;
+      dishName: string;
+      restaurantId: string;
+      restaurantName: string;
+      price: number;
+      orderCount: number;
+      vegType: string;
+      jainFriendly: boolean;
+      spiceLevel: number;
+      etaMinutes: number;
+    }>;
+  }> {
+    const user = await this.requireUser(userId);
+    const orders = await this.store.listOrdersByUser(userId);
+    if (orders.length === 0) return { suggestions: [] };
+
+    const counts = new Map<string, { count: number; lastSeen: number }>();
+    for (const row of orders) {
+      if (row.order.cancelledAt) continue;
+      for (const item of row.items) {
+        const prev = counts.get(item.dishId);
+        const ts = row.order.createdAt.getTime();
+        counts.set(item.dishId, {
+          count: (prev?.count ?? 0) + item.quantity,
+          lastSeen: Math.max(prev?.lastSeen ?? 0, ts)
+        });
+      }
+    }
+
+    const now = this.now();
+    const userCoords = resolveUserCoords(user);
+    const existingCart = await this.store.getCartByUser(userId);
+    const restrictions = resolveEffectiveRestrictions({
+      profileDiet: user.diet,
+      profileAllergens: user.allergens,
+      profileBudget: user.defaultBudget,
+      sessionDiet: existingCart?.cart.sessionDiet,
+      sessionAllergens: existingCart?.cart.sessionAllergens,
+      sessionBudget: existingCart?.cart.sessionBudget
+    });
+
+    const ranked = [...counts.entries()].sort((a, b) => {
+      if (b[1].count !== a[1].count) return b[1].count - a[1].count;
+      return b[1].lastSeen - a[1].lastSeen;
+    });
+
+    const suggestions = [];
+    for (const [dishId, meta] of ranked) {
+      if (suggestions.length >= limit) break;
+      const dish = await this.store.getDishById(dishId);
+      if (!dish) continue;
+      const rest = await this.store.getRestaurantById(dish.restaurantId);
+      if (!rest) continue;
+      const violations = checkDishSafety({ dish, restaurant: rest, restrictions, now });
+      if (violations.length > 0) continue;
+      const eta = calculateEta([dish.prepMinutes], { lat: rest.lat, lng: rest.lng }, userCoords);
+      suggestions.push({
+        dishId: dish.id,
+        dishName: dish.name,
+        restaurantId: rest.id,
+        restaurantName: rest.name,
+        price: dish.price,
+        orderCount: meta.count,
+        vegType: dish.vegType,
+        jainFriendly: dish.jainFriendly,
+        spiceLevel: dish.spiceLevel,
+        etaMinutes: eta.etaMinutes
+      });
+    }
+
+    return { suggestions };
+  }
+
+  /**
+   * Bonus: IST time-of-day meal suggestions filtered through the Safety Kernel.
+   */
+  async getTimeOfDaySuggestions(userId: string, limit = 3): Promise<{
+    slot: "breakfast" | "lunch" | "evening" | "dinner" | "late_night";
+    label: string;
+    istHour: number;
+    suggestions: Array<{
+      dishId: string;
+      dishName: string;
+      restaurantId: string;
+      restaurantName: string;
+      cuisine: string;
+      price: number;
+      vegType: string;
+      jainFriendly: boolean;
+      spiceLevel: number;
+      rating: number;
+      etaMinutes: number;
+    }>;
+  }> {
+    const user = await this.requireUser(userId);
+    const now = this.now();
+    const hourStr = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Kolkata",
+      hour: "2-digit",
+      hour12: false
+    }).format(now);
+    const istHour = Number(hourStr) === 24 ? 0 : Number(hourStr);
+
+    let slot: "breakfast" | "lunch" | "evening" | "dinner" | "late_night" = "dinner";
+    let label = "Dinner picks";
+    let preferredCuisines: string[] = ["North Indian", "Biryani", "Chinese", "Seafood"];
+
+    if (istHour >= 6 && istHour < 11) {
+      slot = "breakfast";
+      label = "Breakfast now";
+      preferredCuisines = ["South Indian", "Healthy"];
+    } else if (istHour >= 11 && istHour < 16) {
+      slot = "lunch";
+      label = "Lunch specials";
+      preferredCuisines = ["North Indian", "Biryani", "South Indian", "Healthy"];
+    } else if (istHour >= 16 && istHour < 19) {
+      slot = "evening";
+      label = "Evening chai snacks";
+      preferredCuisines = ["Street Food", "Desserts", "South Indian"];
+    } else if (istHour >= 23 || istHour < 6) {
+      slot = "late_night";
+      label = "Late-night bites";
+      preferredCuisines = ["Biryani", "Chinese", "Street Food", "North Indian"];
+    }
+
+    const userCoords = resolveUserCoords(user);
+    const existingCart = await this.store.getCartByUser(userId);
+    const restrictions = resolveEffectiveRestrictions({
+      profileDiet: user.diet,
+      profileAllergens: user.allergens,
+      profileBudget: user.defaultBudget,
+      sessionDiet: existingCart?.cart.sessionDiet,
+      sessionAllergens: existingCart?.cart.sessionAllergens,
+      sessionBudget: existingCart?.cart.sessionBudget
+    });
+
+    const rests = await this.store.listRestaurants();
+    const openCityRests = new Map<string, StoredRestaurant>();
+    for (const r of rests) {
+      if (r.city.toLowerCase() === user.city.toLowerCase() && isRestaurantOpenInIst(r, now)) {
+        openCityRests.set(r.id, r);
+      }
+    }
+
+    const allDishes = await this.store.listAllDishes();
+    const scored = [];
+    for (const d of allDishes) {
+      const rest = openCityRests.get(d.restaurantId);
+      if (!rest) continue;
+      if (d.price > restrictions.budget) continue;
+      if (!isDishAllowedByDiet(d, restrictions.diet)) continue;
+      const ac = findAllergenConflicts(d, restrictions.allergens);
+      if (ac.unknownBlocked || ac.conflicts.length > 0) continue;
+
+      const cuisineBoost = preferredCuisines.includes(rest.cuisine) ? 1 : 0;
+      const eta = calculateEta([d.prepMinutes], { lat: rest.lat, lng: rest.lng }, userCoords);
+      scored.push({
+        score: cuisineBoost * 10 + d.rating,
+        item: {
+          dishId: d.id,
+          dishName: d.name,
+          restaurantId: rest.id,
+          restaurantName: rest.name,
+          cuisine: rest.cuisine,
+          price: d.price,
+          vegType: d.vegType,
+          jainFriendly: d.jainFriendly,
+          spiceLevel: d.spiceLevel,
+          rating: d.rating,
+          etaMinutes: eta.etaMinutes
+        }
+      });
+    }
+
+    scored.sort((a, b) => b.score - a.score || a.item.etaMinutes - b.item.etaMinutes);
+
+    // Pick diverse restaurants
+    const picked = [];
+    const usedRests = new Set<string>();
+    for (const s of scored) {
+      if (picked.length >= limit) break;
+      if (usedRests.has(s.item.restaurantId)) continue;
+      usedRests.add(s.item.restaurantId);
+      picked.push(s.item);
+    }
+
+    return { slot, label, istHour, suggestions: picked };
+  }
+
   async cancelOrder(userId: string, orderId: string): Promise<OrderView> {
     const found = await this.store.getOrderById(orderId);
     if (!found || found.order.userId !== userId) {

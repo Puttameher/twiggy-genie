@@ -103,3 +103,16 @@ An LLM can be tricked by a user message or a prompt injection inside restaurant 
 
 ### Status of real eval failure log
 The eval harness is built and ready, but has **not yet been run against a live LLM API key**. Once you add `DATABASE_URL` and `GEMINI_API_KEY` (or `GROQ_API_KEY` / `OPENROUTER_API_KEY`) to `.env` and run `npm run eval`, we will inspect the real JSON report and log any real failure and its fix here.
+
+---
+
+## Audit & Polish Pass (G1, G2, G3, Bonus & Multi-Turn Fix)
+
+### Real gaps we caught and fixed
+1. **Multi-turn cart edits over MCP:** Added `update_cart_item` and `remove_from_cart` alongside the 8 required MCP tools so *"make it two"*, *"swap the paneer"*, and *"remove that"* work cleanly through MCP instead of failing.
+2. **True SSE streaming chat (G1):** Added `POST /api/agent/stream` using Vercel AI SDK `streamText` to emit live `tool-call`, `tool-result`, `text-delta`, and `done` events.
+3. **Separate rate limiter & gate reset:** Moved `/api/agent/*` onto its own `agentLimiter` (120/min instead of sharing `authLimiter` 60/15m) and cleared stale `agentGateStates` whenever cart/orders mutate via REST.
+4. **"Your usual" (G2) & IST time-of-day picks (Bonus):** Added `GET /api/suggestions/usual` (re-checked live through the Safety Kernel so profile changes immediately hide unsafe past favourites) and `GET /api/suggestions/time` (Breakfast / Lunch / Evening / Dinner / Late-night in IST).
+5. **Live order tracking over SSE (G3):** Wired `GET /api/orders/:id/stream` directly into both `/chat` (inline kitchen tracker card) and `/orders`.
+6. **Voice ordering & Hinglish (Bonus):** Added Web Speech API mic input and optional read-aloud replies in `/chat` (automatically hidden where the browser lacks support), plus Hinglish prompt support.
+7. **Interactive Safety Receipt hero:** Upgraded `/` so anyone can toggle dish, diet, peanut/shellfish allergies, and simulated prompt injection and watch the ticket checks recompute live.

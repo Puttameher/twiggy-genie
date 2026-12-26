@@ -125,6 +125,53 @@ export function createUserMcpServer(service: CommerceService, userId: string): M
     }
   );
 
+  const updateCartShape = {
+    dishId: z.string().min(1).describe("Dish ID currently in the cart"),
+    quantity: z.number().int().min(0).max(50).describe("New exact quantity (0 removes the dish)")
+  };
+
+  server.registerTool(
+    "update_cart_item",
+    {
+      title: "Update Cart Item Quantity",
+      description:
+        "Change the quantity of a dish already in the authenticated user's cart (e.g. 'make it two' or 'swap'). Setting quantity to 0 removes the item.",
+      inputSchema: updateCartShape
+    },
+    async (args) => {
+      try {
+        const parsed = z.object(updateCartShape).parse(args);
+        const cart = await service.updateCartItemQuantity(userId, parsed.dishId, parsed.quantity);
+        return okResult(cart as unknown as Record<string, unknown>);
+      } catch (err) {
+        return errorResult(err);
+      }
+    }
+  );
+
+  const removeDishShape = {
+    dishId: z.string().min(1).describe("Dish ID to remove from the cart")
+  };
+
+  server.registerTool(
+    "remove_from_cart",
+    {
+      title: "Remove Dish from Cart",
+      description:
+        "Remove a specific dish from the authenticated user's cart (e.g. 'remove that' or before swapping).",
+      inputSchema: removeDishShape
+    },
+    async (args) => {
+      try {
+        const parsed = z.object(removeDishShape).parse(args);
+        const cart = await service.updateCartItemQuantity(userId, parsed.dishId, 0);
+        return okResult(cart as unknown as Record<string, unknown>);
+      } catch (err) {
+        return errorResult(err);
+      }
+    }
+  );
+
   server.registerTool(
     "view_cart",
     {

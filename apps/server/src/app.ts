@@ -16,7 +16,7 @@ import {
 } from "@twiggy/shared";
 import { CommerceError } from "./lib/errors.js";
 import { createUserMcpServer } from "./mcp/server.js";
-import { runGenieTurn } from "./agent/genieAgent.js";
+import { runGenieTurn, streamGenieTurn } from "./agent/genieAgent.js";
 import type { TurnGateState } from "./agent/confirmationGate.js";
 import type { CommerceService } from "./services/commerceService.js";
 
@@ -82,6 +82,20 @@ export function createApp(
     legacyHeaders: false,
     message: { error: { code: "RATE_LIMITED", message: "Too many eval token requests." } }
   });
+
+  const agentLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 120,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: { code: "RATE_LIMITED", message: "Too many Genie chat requests. Wait a moment and retry." } }
+  });
+
+  // Track server-side confirmation gate state per user; cleared whenever cart/order mutates via REST.
+  const agentGateStates = new Map<string, TurnGateState>();
+  const clearGate = (userId: string) => {
+    agentGateStates.delete(userId);
+  };
 
   const requireAuth = async (req: Request, _res: Response, next: NextFunction) => {
     try {
@@ -252,6 +266,7 @@ export function createApp(
   app.patch("/api/cart/items/:dishId", requireAuth, async (req, res, next) => {
     try {
       const { quantity } = z.object({ quantity: z.number().int().min(0).max(50) }).parse(req.body);
+      clearGate(req.user!.id);
       res.json(await service.updateCartItemQuantity(req.user!.id, String(req.params.dishId), quantity));
     } catch (err) {
       next(err);
@@ -260,7 +275,25 @@ export function createApp(
 
   app.delete("/api/cart", requireAuth, async (req, res, next) => {
     try {
+      clearGate(req.user!.id);
       res.json(await service.clearCart(req.user!.id));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ---- Suggestions (G2: "Your usual" + Bonus: Time-of-day IST) ----
+  app.get("/api/suggestions/usual", requireAuth, async (req, res, next) => {
+    try {
+      res.json(await service.getUsualSuggestions(req.user!.id, 3));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get("/api/suggestions/time", requireAuth, async (req, res, next) => {
+    try {
+      res.json(await service.getTimeOfDaySuggestions(req.user!.id, 3));
     } catch (err) {
       next(err);
     }
@@ -281,6 +314,7 @@ export function createApp(
     try {
       const parsed = placeOrderInputSchema.parse(req.body);
       const order = await service.placeOrder(req.user!.id, parsed);
+      clearGate(req.user!.id);
       res.status(201).json(order);
     } catch (err) {
       next(err);
@@ -356,8 +390,6 @@ export function createApp(
   });
 
   // ---- Genie Agent ----
-  const agentGateStates = new Map<string, TurnGateState>();
-
   const chatRequestSchema = z.object({
     messages: z
       .array(
@@ -378,7 +410,7 @@ export function createApp(
     resetGate: z.boolean().optional()
   });
 
-  app.post("/api/agent/chat", requireAuth, authLimiter, async (req, res, next) => {
+  app.post("/api/agent/chat", requireAuth, agentLimiter, async (req, res, next) => {
     try {
       const parsed = chatRequestSchema.parse(req.body);
       const token = extractBearer(req)!;
@@ -426,6 +458,69 @@ export function createApp(
       });
     } catch (err) {
       next(err);
+    }
+  });
+
+  // G1: True SSE streaming Genie chat (live tool calls + text deltas + final cart)
+  app.post("/api/agent/stream", requireAuth, agentLimiter, async (req, res) => {
+    let parsed: z.infer<typeof chatRequestSchema>;
+    try {
+      parsed = chatRequestSchema.parse(req.body);
+    } catch (err) {
+      res.status(400).json({
+        error: { code: "VALIDATION_ERROR", message: "Invalid chat payload.", issues: err instanceof ZodError ? err.issues : undefined }
+      });
+      return;
+    }
+
+    const token = extractBearer(req)!;
+    const userId = req.user!.id;
+    const priorGateState: TurnGateState = parsed.resetGate
+      ? { pendingConfirmationId: null, sawOverBudgetWarning: false, sawHighValueWarning: false }
+      : agentGateStates.get(userId) ?? { pendingConfirmationId: null, sawOverBudgetWarning: false, sawHighValueWarning: false };
+
+    const mcpUrl = process.env.MCP_SERVER_URL?.trim() || `${req.protocol}://${req.get("host")}/mcp`;
+
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Connection", "keep-alive");
+    res.setHeader("X-Accel-Buffering", "no");
+    res.flushHeaders?.();
+
+    const writeEvent = (event: string, data: unknown) => {
+      if (res.writableEnded) return;
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+
+    try {
+      const result = await streamGenieTurn(
+        {
+          mcpUrl,
+          bearerToken: token,
+          user: req.user!,
+          messages: parsed.messages.map((m) => ({ role: m.role, content: m.content })),
+          priorGateState,
+          signals: parsed.signals
+        },
+        (evt) => {
+          if (evt.type !== "done") {
+            writeEvent(evt.type, evt);
+          }
+        }
+      );
+
+      agentGateStates.set(userId, result.gateState);
+      const cart = await service.viewCart(userId);
+      writeEvent("done", { ...result, cart });
+    } catch (err) {
+      const code = err instanceof CommerceError ? err.code : "AGENT_ERROR";
+      const message =
+        err instanceof Error
+          ? err.message
+          : "Genie could not complete this request. Please retry.";
+      writeEvent("error", { code, message });
+    } finally {
+      if (!res.writableEnded) res.end();
     }
   });
 

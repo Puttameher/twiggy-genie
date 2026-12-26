@@ -86,8 +86,10 @@ describe("Streamable HTTP MCP Server & /api/eval/token", () => {
         "get_menu",
         "place_order",
         "preview_order",
+        "remove_from_cart",
         "search_restaurants",
         "track_order",
+        "update_cart_item",
         "view_cart"
       ]);
 
@@ -130,6 +132,31 @@ describe("Streamable HTTP MCP Server & /api/eval/token", () => {
       );
       expect(cartJson.total).toBe(343);
 
+      // update_cart_item ("make it two")
+      const qtyRes = await client.callTool({
+        name: "update_cart_item",
+        arguments: { dishId: "D0001", quantity: 2 }
+      });
+      const qtyJson = JSON.parse(
+        (qtyRes.content as Array<{ type: string; text: string }>)[0].text
+      );
+      expect(qtyJson.total).toBe(686);
+
+      // Back to 1 for budget-friendly preview
+      await client.callTool({
+        name: "update_cart_item",
+        arguments: { dishId: "D0001", quantity: 1 }
+      });
+
+      // Suggestions endpoints (G2 + IST time-of-day)
+      const timeRes = await fetch(`${baseUrl}/api/suggestions/time`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      expect(timeRes.status).toBe(200);
+      const timeJson = (await timeRes.json()) as { slot: string; suggestions: unknown[] };
+      expect(timeJson.slot).toBe("dinner");
+      expect(timeJson.suggestions.length).toBeGreaterThan(0);
+
       // preview_order with NO address arg (uses profile address)
       const prevRes = await client.callTool({ name: "preview_order", arguments: {} });
       const prevJson = JSON.parse(
@@ -169,6 +196,15 @@ describe("Streamable HTTP MCP Server & /api/eval/token", () => {
         (cancelRes.content as Array<{ type: string; text: string }>)[0].text
       );
       expect(cancelJson.status).toBe("CANCELLED");
+
+      // SSE live order stream emits current status and closes cleanly on CANCELLED
+      const sseRes = await fetch(`${baseUrl}/api/orders/${orderJson.id}/stream`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      expect(sseRes.status).toBe(200);
+      expect(sseRes.headers.get("content-type")).toContain("text/event-stream");
+      const sseBody = await sseRes.text();
+      expect(sseBody).toContain("CANCELLED");
 
       // Second user CANNOT track user 1's order
       const tok2Res = await fetch(`${baseUrl}/api/eval/token`, {

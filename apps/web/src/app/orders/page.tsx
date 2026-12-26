@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { CheckCircle2, RefreshCw } from "lucide-react";
-import { apiFetch, ApiError, getStoredToken } from "@/lib/api";
+import { CheckCircle2, Radio, RefreshCw } from "lucide-react";
+import { API_URL, apiFetch, ApiError, getStoredToken } from "@/lib/api";
 import type { OrderView } from "@/lib/types";
 
 const STEPS = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"] as const;
@@ -13,6 +13,7 @@ export default function OrdersPage() {
   const router = useRouter();
   const [orders, setOrders] = useState<OrderView[]>([]);
   const [loading, setLoading] = useState(true);
+  const [liveCount, setLiveCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   async function loadOrders() {
@@ -36,10 +37,57 @@ export default function OrdersPage() {
       return;
     }
     void loadOrders();
-    const timer = window.setInterval(() => void loadOrders(), 5000);
-    return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router]);
+
+  // Subscribe to SSE live updates for any active (non-final) orders
+  const activeIdsKey = orders
+    .filter((o) => o.status !== "DELIVERED" && o.status !== "CANCELLED")
+    .map((o) => o.id)
+    .join(",");
+
+  useEffect(() => {
+    const token = getStoredToken();
+    if (!token || !activeIdsKey) {
+      setLiveCount(0);
+      return;
+    }
+    const ids = activeIdsKey.split(",").filter(Boolean);
+    setLiveCount(ids.length);
+    const controllers = ids.map((id) => {
+      const controller = new AbortController();
+      void (async () => {
+        try {
+          const res = await fetch(`${API_URL}/api/orders/${id}/stream`, {
+            headers: { Authorization: `Bearer ${token}` },
+            signal: controller.signal
+          });
+          if (!res.ok || !res.body) return;
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          let buf = "";
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buf += decoder.decode(value, { stream: true });
+            const blocks = buf.split("\n\n");
+            buf = blocks.pop() ?? "";
+            for (const block of blocks) {
+              const line = block.split("\n").find((l) => l.startsWith("data: "));
+              if (!line) continue;
+              const updated = JSON.parse(line.slice(6)) as OrderView;
+              setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
+            }
+          }
+        } catch {
+          // Aborted cleanly on unmount
+        }
+      })();
+      return controller;
+    });
+
+    return () => controllers.forEach((c) => c.abort());
+  }, [activeIdsKey]);
 
   async function handleCancel(orderId: string) {
     setError(null);
@@ -56,8 +104,13 @@ export default function OrdersPage() {
       <div className="mb-6 flex items-center justify-between">
         <div>
           <h1 className="font-display text-3xl font-bold">Orders</h1>
-          <p className="text-sm" style={{ color: "var(--ink-muted)" }}>
-            Status is derived from persisted timestamps and updates automatically.
+          <p className="flex items-center gap-2 text-sm" style={{ color: "var(--ink-muted)" }}>
+            Status derives from persisted timestamps
+            {liveCount > 0 && (
+              <span className="inline-flex items-center gap-1 font-semibold" style={{ color: "var(--chutney)" }}>
+                <Radio className="h-3.5 w-3.5 animate-pulse" /> {liveCount} live
+              </span>
+            )}
           </p>
         </div>
         <button
@@ -103,7 +156,7 @@ export default function OrdersPage() {
                   <div>
                     <p className="font-display text-lg font-bold">{order.restaurantName}</p>
                     <p className="text-xs tabular-nums" style={{ color: "var(--ink-muted)" }}>
-                      {order.id} · {order.address}
+                      {order.id} — {order.address}
                     </p>
                   </div>
                   <div className="text-right">

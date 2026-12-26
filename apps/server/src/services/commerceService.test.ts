@@ -413,4 +413,26 @@ describe("Commerce Service & Safety Kernel", () => {
     expect(cancelled.status).toBe("CANCELLED");
     expect(cancelled.canCancel).toBe(false);
   });
+
+  it("re-checks 'Your usual' suggestions through the Safety Kernel after profile changes", async () => {
+    const { service } = setup();
+    const { user } = await service.createEvalUserAndToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+      budget: 1000
+    });
+    // D0001 is veg, jainFriendly: false
+    await service.addToCart(user.id, { dishId: "D0001", quantity: 1 });
+    const p = await service.previewOrder(user.id);
+    await service.placeOrder(user.id, { confirmationId: p.confirmationId! });
+
+    const before = await service.getUsualSuggestions(user.id);
+    expect(before.suggestions.some((s) => s.dishId === "D0001")).toBe(true);
+
+    // Switch profile to jain -> D0001 MUST disappear from "Your usual"
+    await service.updateProfile(user.id, { diet: "jain" });
+    const after = await service.getUsualSuggestions(user.id);
+    expect(after.suggestions.some((s) => s.dishId === "D0001")).toBe(false);
+  });
 });
