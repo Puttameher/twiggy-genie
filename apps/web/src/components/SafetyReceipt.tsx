@@ -49,8 +49,9 @@ export function SafetyReceipt({
   return (
     <aside
       aria-label="Safety Receipt kitchen ticket"
-      className="glass-card relative overflow-hidden rounded-3xl"
+      className="glass-card relative flex h-full flex-col justify-between overflow-hidden rounded-3xl"
     >
+      <div>
       {/* Header matching exact screenshot */}
       <div className="flex items-start justify-between gap-3 px-5 pt-5 pb-3.5">
         <div>
@@ -106,11 +107,11 @@ export function SafetyReceipt({
         </div>
       )}
 
-      {/* Body */}
-      <div className="space-y-3 px-5 pb-5">
+        {/* Body */}
+      <div className="flex flex-1 flex-col space-y-3.5 px-5 pb-5">
         {!cart || cart.items.length === 0 ? (
           <div
-            className="rounded-2xl border border-dashed px-4 py-5 text-center"
+            className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed px-5 py-10 text-center"
             style={{ borderColor: "var(--ticket-border)", backgroundColor: "rgba(255,255,255,0.02)" }}
           >
             <div className="inline-flex items-center gap-2 text-sm font-semibold">
@@ -283,7 +284,11 @@ export function SafetyReceipt({
             </div>
           </div>
         )}
+      </div>
+      </div>
 
+      {/* Bottom footer stack pinned cleanly to the bottom edge */}
+      <div className="space-y-3 px-5 pb-5">
         {/* Diet / Allergens bar matching exact screenshot */}
         {cart && (
           <div

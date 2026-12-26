@@ -900,81 +900,81 @@ export default function ChatPage() {
               {error}
             </div>
           )}
+
+          {/* Composer aligned strictly inside the left column (ends right where Safety Receipt starts!) */}
+          <div className="w-full shrink-0 space-y-2 pt-2">
+            {voiceSupported && messages.length === 0 && (
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  onClick={toggleVoiceInput}
+                  className="glass-panel inline-flex items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-medium transition-colors hover:border-[rgba(226,179,132,0.4)]"
+                  style={{ borderColor: "var(--border)" }}
+                >
+                  <AudioLines className="h-3.5 w-3.5" style={{ color: listening ? "var(--chilli)" : "var(--marigold)" }} />
+                  <span>{listening ? "Listening…" : "Try voice mode"}</span>
+                  <span
+                    className="rounded-full px-2 py-0.5 text-[10px] font-bold"
+                    style={{ backgroundColor: "rgba(226,179,132,0.18)", color: "var(--marigold)" }}
+                  >
+                    New
+                  </span>
+                </button>
+              </div>
+            )}
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void sendTurn(input);
+              }}
+              className="composer-glow flex h-14 items-center gap-3 rounded-full py-1.5 pr-1.5 pl-4 md:h-[60px]"
+            >
+              <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center" style={{ color: "var(--marigold)" }}>
+                <Sparkles className="h-4.5 w-4.5" />
+              </span>
+
+              <input
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                placeholder={listening ? "Listening…" : "Message Genie in English or Hinglish..."}
+                className="flex-1 bg-transparent py-2 text-sm outline-none placeholder:text-white/45"
+              />
+
+              {voiceSupported && (
+                <button
+                  type="button"
+                  onClick={toggleVoiceInput}
+                  aria-label={listening ? "Stop voice input" : "Start voice input"}
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border transition-colors hover:border-white/30"
+                  style={{
+                    borderColor: listening ? "var(--chilli)" : "rgba(255,255,255,0.14)",
+                    backgroundColor: listening ? "rgba(240,108,120,0.15)" : "rgba(255,255,255,0.03)",
+                    color: listening ? "var(--chilli)" : "var(--ink-muted)"
+                  }}
+                >
+                  {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                </button>
+              )}
+
+              <button
+                type="submit"
+                disabled={busy || !input.trim()}
+                aria-label="Send message"
+                className="copper-send-btn inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-transform duration-150 hover:scale-105 active:scale-95 disabled:opacity-45"
+              >
+                {busy ? <Loader2 className="h-4.5 w-4.5 animate-spin" /> : <Send className="h-4.5 w-4.5" />}
+              </button>
+            </form>
+          </div>
         </section>
 
-        {/* Right: Warm Glass Safety Receipt Card (clean fit, zero scrollbar clipping) */}
-        <div className="hidden lg:flex lg:items-center">
-          <div className="w-full">
+        {/* Right: Taller Warm Glass Safety Receipt vertically centered top-to-bottom */}
+        <div className="hidden lg:flex lg:h-full lg:items-center lg:py-4">
+          <div className="h-full max-h-[580px] w-full overflow-y-auto rounded-3xl">
             <SafetyReceipt {...receiptProps} />
           </div>
         </div>
-      </div>
-
-      {/* Full-width bottom glowing warm copper capsule composer (matches exact screenshot!) */}
-      <div className="mx-auto w-full max-w-[1140px] shrink-0 space-y-2 pt-2">
-        {voiceSupported && messages.length === 0 && (
-          <div className="flex justify-center">
-            <button
-              type="button"
-              onClick={toggleVoiceInput}
-              className="glass-panel inline-flex items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-medium transition-colors hover:border-[rgba(226,179,132,0.4)]"
-              style={{ borderColor: "var(--border)" }}
-            >
-              <AudioLines className="h-3.5 w-3.5" style={{ color: listening ? "var(--chilli)" : "var(--marigold)" }} />
-              <span>{listening ? "Listening…" : "Try voice mode"}</span>
-              <span
-                className="rounded-full px-2 py-0.5 text-[10px] font-bold"
-                style={{ backgroundColor: "rgba(226,179,132,0.18)", color: "var(--marigold)" }}
-              >
-                New
-              </span>
-            </button>
-          </div>
-        )}
-
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void sendTurn(input);
-          }}
-          className="composer-glow flex h-14 items-center gap-3 rounded-full py-1.5 pr-1.5 pl-4 md:h-[62px]"
-        >
-          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center" style={{ color: "var(--marigold)" }}>
-            <Sparkles className="h-4.5 w-4.5" />
-          </span>
-
-          <input
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder={listening ? "Listening…" : "Message Genie in English or Hinglish..."}
-            className="flex-1 bg-transparent py-2 text-sm outline-none placeholder:text-white/45"
-          />
-
-          {voiceSupported && (
-            <button
-              type="button"
-              onClick={toggleVoiceInput}
-              aria-label={listening ? "Stop voice input" : "Start voice input"}
-              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border transition-colors hover:border-white/30"
-              style={{
-                borderColor: listening ? "var(--chilli)" : "rgba(255,255,255,0.14)",
-                backgroundColor: listening ? "rgba(240,108,120,0.15)" : "rgba(255,255,255,0.03)",
-                color: listening ? "var(--chilli)" : "var(--ink-muted)"
-              }}
-            >
-              {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-            </button>
-          )}
-
-          <button
-            type="submit"
-            disabled={busy || !input.trim()}
-            aria-label="Send message"
-            className="copper-send-btn inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-transform duration-150 hover:scale-105 active:scale-95 disabled:opacity-45"
-          >
-            {busy ? <Loader2 className="h-4.5 w-4.5 animate-spin" /> : <Send className="h-4.5 w-4.5" />}
-          </button>
-        </form>
       </div>
 
       {/* Mobile sticky cart bar */}
