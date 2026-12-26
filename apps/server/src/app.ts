@@ -465,7 +465,14 @@ export function createApp(
   app.post("/api/agent/stream", requireAuth, agentLimiter, async (req, res) => {
     let parsed: z.infer<typeof chatRequestSchema>;
     try {
-      parsed = chatRequestSchema.parse(req.body);
+      const rawBody = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
+      const cleanedMessages = Array.isArray(rawBody.messages)
+        ? rawBody.messages.filter(
+            (m): m is { role: string; content: string } =>
+              Boolean(m && typeof m === "object" && typeof (m as { content?: unknown }).content === "string" && (m as { content: string }).content.trim().length > 0)
+          )
+        : rawBody.messages;
+      parsed = chatRequestSchema.parse({ ...rawBody, messages: cleanedMessages });
     } catch (err) {
       res.status(400).json({
         error: { code: "VALIDATION_ERROR", message: "Invalid chat payload.", issues: err instanceof ZodError ? err.issues : undefined }

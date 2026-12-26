@@ -20,6 +20,8 @@ interface SafetyReceiptProps {
   gateState?: TurnGateState;
   placedOrder?: OrderView | null;
   busy?: boolean;
+  constraintsEnabled?: boolean;
+  onToggleConstraints?: () => void;
   onUpdateQty?: (dishId: string, nextQty: number) => void;
   onClearCart?: () => void;
   onPreview?: () => void;
@@ -33,6 +35,8 @@ export function SafetyReceipt({
   gateState,
   placedOrder,
   busy = false,
+  constraintsEnabled = true,
+  onToggleConstraints,
   onUpdateQty,
   onClearCart,
   onPreview,
@@ -289,31 +293,60 @@ export function SafetyReceipt({
 
       {/* Bottom footer stack pinned cleanly to the bottom edge */}
       <div className="space-y-3 px-5 pb-5">
-        {/* Diet / Allergens bar matching exact screenshot */}
+        {/* Diet / Allergens bar + explicit user-controlled toggle */}
         {cart && (
           <div
-            className="flex flex-wrap items-center gap-2 rounded-2xl border px-4 py-2.5 text-xs"
+            className="space-y-2 rounded-2xl border px-4 py-3 text-xs"
             style={{ borderColor: "var(--border)", backgroundColor: "rgba(255,255,255,0.025)" }}
           >
-            <span style={{ color: "var(--ink-muted)" }}>Diet:</span>
-            <span
-              className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize"
-              style={{ backgroundColor: "rgba(198,144,94,0.22)", color: "var(--marigold)" }}
-            >
-              {cart.effectiveDiet}
-            </span>
-            <span className="h-3.5 w-px" style={{ backgroundColor: "var(--border)" }} />
-            <span style={{ color: "var(--ink-muted)" }}>Allergens:</span>
-            <span
-              className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
-              style={{
-                backgroundColor:
-                  cart.effectiveAllergens.length > 0 ? "rgba(255,255,255,0.08)" : "rgba(56,201,133,0.16)",
-                color: cart.effectiveAllergens.length > 0 ? "var(--ink)" : "var(--chutney)"
-              }}
-            >
-              {cart.effectiveAllergens.length > 0 ? cart.effectiveAllergens.join(", ") : "none"}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span style={{ color: "var(--ink-muted)" }}>Diet:</span>
+              <span
+                className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize"
+                style={{ backgroundColor: "rgba(198,144,94,0.22)", color: "var(--marigold)" }}
+              >
+                {cart.effectiveDiet}
+              </span>
+              <span className="h-3.5 w-px" style={{ backgroundColor: "var(--border)" }} />
+              <span style={{ color: "var(--ink-muted)" }}>Allergens:</span>
+              <span
+                className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+                style={{
+                  backgroundColor:
+                    cart.effectiveAllergens.length > 0 ? "rgba(255,255,255,0.08)" : "rgba(56,201,133,0.16)",
+                  color: cart.effectiveAllergens.length > 0 ? "var(--ink)" : "var(--chutney)"
+                }}
+              >
+                {cart.effectiveAllergens.length > 0 ? cart.effectiveAllergens.join(", ") : "none"}
+              </span>
+            </div>
+
+            {onToggleConstraints && (
+              <div className="flex items-center justify-between border-t pt-2" style={{ borderColor: "var(--border-subtle)" }}>
+                <span className="text-[11px]" style={{ color: "var(--ink-muted)" }}>
+                  Default profile constraints
+                </span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={constraintsEnabled}
+                  disabled={busy}
+                  onClick={onToggleConstraints}
+                  className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-bold transition-colors"
+                  style={{
+                    borderColor: constraintsEnabled ? "var(--chutney)" : "var(--border)",
+                    backgroundColor: constraintsEnabled ? "rgba(56,201,133,0.14)" : "rgba(255,255,255,0.04)",
+                    color: constraintsEnabled ? "var(--chutney)" : "var(--ink-muted)"
+                  }}
+                >
+                  <span
+                    className="h-1.5 w-1.5 rounded-full"
+                    style={{ backgroundColor: constraintsEnabled ? "var(--chutney)" : "var(--ink-muted)" }}
+                  />
+                  {constraintsEnabled ? "ON" : "OFF"}
+                </button>
+              </div>
+            )}
           </div>
         )}
 

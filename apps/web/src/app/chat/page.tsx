@@ -238,6 +238,7 @@ export default function ChatPage() {
     quote: "Ask in English or Hinglish. Every allergen, diet, and price check runs live."
   }));
   const [busy, setBusy] = useState(false);
+  const [constraintsEnabled, setConstraintsEnabled] = useState(true);
   const [addedId, setAddedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -381,7 +382,9 @@ export default function ChatPage() {
 
     const userMsg: ChatMessage = { id: `u_${Date.now()}`, role: "user", content: trimmed };
     const assistantId = `a_${Date.now() + 1}`;
-    const nextHistory = [...messages, userMsg];
+    // Filter out any prior empty bubbles so Zod min(1) on the server never fails!
+    const cleanPrior = messages.filter((m) => m.content.trim().length > 0);
+    const nextHistory = [...cleanPrior, userMsg];
     setMessages([...nextHistory, { id: assistantId, role: "assistant", content: "", toolTrace: [], streamingTools: [] }]);
     setInput("");
 
@@ -483,12 +486,13 @@ export default function ChatPage() {
             );
             speakText(payload.text || finalReply);
           } else if (eventName === "error") {
+            setMessages((prev) => prev.filter((m) => m.id !== assistantId || m.content.trim().length > 0));
             setError(payload.message || "Genie encountered an error. Please retry.");
           }
         }
       }
     } catch (err) {
-      setMessages((prev) => prev.filter((m) => m.id !== assistantId || m.content.length > 0));
+      setMessages((prev) => prev.filter((m) => m.id !== assistantId || m.content.trim().length > 0));
       setError(err instanceof Error ? err.message : "Genie could not complete that turn. Please retry.");
     } finally {
       setBusy(false);
@@ -594,11 +598,57 @@ export default function ChatPage() {
     }
   }
 
+  async function handleToggleConstraints() {
+    if (!cart || busy) return;
+    setBusy(true);
+    setError(null);
+    const SAVED_KEY = "twiggy_saved_constraints";
+    try {
+      if (constraintsEnabled) {
+        // Save current profile rules locally, then explicitly update profile via real REST API
+        window.localStorage.setItem(
+          SAVED_KEY,
+          JSON.stringify({
+            diet: cart.effectiveDiet,
+            allergens: cart.effectiveAllergens,
+            defaultBudget: cart.effectiveBudget
+          })
+        );
+        await apiFetch("/api/profile", {
+          method: "PATCH",
+          body: JSON.stringify({ diet: "nonveg", allergens: [] })
+        });
+        setConstraintsEnabled(false);
+      } else {
+        const raw = window.localStorage.getItem(SAVED_KEY);
+        const restored = raw
+          ? (JSON.parse(raw) as { diet: string; allergens: string[]; defaultBudget?: number })
+          : { diet: "veg", allergens: [] };
+        await apiFetch("/api/profile", {
+          method: "PATCH",
+          body: JSON.stringify({
+            diet: restored.diet,
+            allergens: restored.allergens,
+            ...(restored.defaultBudget ? { defaultBudget: restored.defaultBudget } : {})
+          })
+        });
+        setConstraintsEnabled(true);
+      }
+      await refreshCart();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not toggle profile constraints.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const receiptProps = {
     cart,
     gateState,
     placedOrder,
     busy,
+    constraintsEnabled,
+    onToggleConstraints: () => void handleToggleConstraints(),
     onUpdateQty: handleUpdateQty,
     onClearCart: handleClearCart,
     onPreview: () => void handleDirectPreview(),
