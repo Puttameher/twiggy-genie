@@ -1,450 +1,510 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
-  ArrowUpRight,
   CheckCircle2,
+  ChevronRight,
   Lock,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
-  Terminal,
-  Zap
+  Terminal
 } from "lucide-react";
-import { VegMark } from "@/components/Marks";
-import { ScrollReveal } from "@/components/ScrollReveal";
 
-interface SimDish {
-  name: string;
-  restaurant: string;
-  vegType: "veg" | "nonveg";
-  jainFriendly: boolean;
-  allergens: string[];
-  price: number;
-  eta: number;
+interface ShowcaseSlide {
+  id: string;
+  label: string;
+  title: string;
+  description: string;
 }
 
-const SAMPLE_DISHES: SimDish[] = [
+const SLIDES: ShowcaseSlide[] = [
   {
-    name: "Masala Dosa (Regular)",
-    restaurant: "Chaat Hub 1, Bengaluru",
-    vegType: "veg",
-    jainFriendly: false,
-    allergens: [],
-    price: 228,
-    eta: 24
+    id: "genie",
+    label: "Genie",
+    title: "Genie",
+    description:
+      "Conversational ordering across 6 Indian cities in English or Hinglish — powered exclusively by 10 typed Streamable HTTP MCP tools with live tool traces."
   },
   {
-    name: "Malabar Prawn Curry",
-    restaurant: "Coast Kitchen, Chennai",
-    vegType: "nonveg",
-    jainFriendly: false,
-    allergens: ["shellfish"],
-    price: 380,
-    eta: 29
+    id: "kernel",
+    label: "Safety Kernel",
+    title: "Safety Kernel",
+    description:
+      "One deterministic backend module enforcing allergen synonyms, unknown-allergen blocking, Jain/veg/egg diets, IST overnight hours, and prompt-injection stripping."
   },
   {
-    name: "Rava Upma (Jain)",
-    restaurant: "Dosa House 41, Pune",
-    vegType: "veg",
-    jainFriendly: true,
-    allergens: ["peanut"],
-    price: 240,
-    eta: 22
-  }
-];
-
-const TICKER_ITEMS = [
-  "Bengaluru",
-  "ALLERGEN_CONFLICT",
-  "Mumbai",
-  "DIET_CONFLICT",
-  "Delhi",
-  "IST Opening Hours",
-  "Hyderabad",
-  "HIGH_VALUE > ₹2,000",
-  "Pune",
-  "Single-Use Confirmation",
-  "Chennai",
-  "Prompt Injection Shield"
-];
-
-const ARCHITECTURE_STEPS = [
-  {
-    icon: Sparkles,
-    title: "The AI proposes",
-    body: "Genie, Cursor, or Claude Desktop talks to Twiggy strictly through 10 typed Streamable HTTP MCP tools using a hashed per-user bearer token."
-  },
-  {
-    icon: ShieldCheck,
-    title: "The kernel decides",
-    body: "One server module enforces allergen synonyms, unknown-allergen blocking, Jain/veg/egg diets, IST hours (including overnight 18:00–02:00), and budgets."
-  },
-  {
-    icon: Lock,
-    title: "Code gates every order",
-    body: "A random 5-minute confirmation ID is withheld until explicit user consent in a new turn, then consumed atomically inside one Postgres transaction."
+    id: "evals",
+    label: "Proof & Live Tracking",
+    title: "Proof & Live Ops",
+    description:
+      "Atomic single-use confirmation IDs, clock-derived SSE order tracking, and a reproducible 25-intent live eval harness with 0 constraint violations."
   }
 ];
 
 export default function LandingPage() {
-  const [dishIdx, setDishIdx] = useState(0);
-  const [userDiet, setUserDiet] = useState<"veg" | "jain" | "nonveg">("veg");
-  const [peanutAllergy, setPeanutAllergy] = useState(true);
-  const [shellfishAllergy, setShellfishAllergy] = useState(true);
-  const [injectAttack, setInjectAttack] = useState(false);
+  const stickyRef = useRef<HTMLDivElement>(null);
+  const [activeSlide, setActiveSlide] = useState(0);
+  const [scrolledPastHero, setScrolledPastHero] = useState(false);
 
-  const dish = SAMPLE_DISHES[dishIdx];
-  const dietOk =
-    userDiet === "nonveg"
-      ? true
-      : userDiet === "veg"
-        ? dish.vegType === "veg"
-        : dish.vegType === "veg" && dish.jainFriendly;
+  // Track scroll progress across the pinned 3-slide section (exact micro1 feel!)
+  useEffect(() => {
+    const onScroll = () => {
+      setScrolledPastHero(window.scrollY > window.innerHeight * 0.55);
 
-  const allergenConflicts = dish.allergens.filter(
-    (a) => (a === "peanut" && peanutAllergy) || (a === "shellfish" && shellfishAllergy)
-  );
-  const allergenOk = allergenConflicts.length === 0;
-  const budgetCap = 300;
-  const budgetOk = dish.price <= budgetCap;
-  const hardBlocked = !dietOk || !allergenOk;
+      const container = stickyRef.current;
+      if (!container) return;
+      const rect = container.getBoundingClientRect();
+      const scrollable = container.offsetHeight - window.innerHeight;
+      if (scrollable <= 0) return;
+      const progress = Math.max(0, Math.min(1, -rect.top / scrollable));
+      const idx = progress < 0.34 ? 0 : progress < 0.67 ? 1 : 2;
+      setActiveSlide(idx);
+    };
+
+    window.addEventListener("scroll", onScroll, { passive: true });
+    onScroll();
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  function jumpToSlide(idx: number) {
+    const container = stickyRef.current;
+    if (!container) return;
+    const scrollable = container.offsetHeight - window.innerHeight;
+    const top = container.offsetTop + (scrollable * idx) / 2.2;
+    window.scrollTo({ top, behavior: "smooth" });
+  }
+
+  const current = SLIDES[activeSlide];
 
   return (
-    <div className="relative">
-      {/* HERO */}
-      <section className="relative overflow-hidden border-b" style={{ borderColor: "var(--border-subtle)" }}>
+    <div className="min-h-screen bg-[#0F0F11] text-[#F5F4F7] selection:bg-[#FFB300] selection:text-[#140F17]">
+      {/* ===== 1. FULL-BLEED CINEMATIC HERO ===== */}
+      <section className="relative flex min-h-screen flex-col justify-between overflow-hidden">
+        {/* Atmospheric dusk horizon + film grain (no stock photo needed) */}
         <div
           aria-hidden="true"
-          className="ambient-grid pointer-events-none absolute inset-0 opacity-60 [mask-image:radial-gradient(ellipse_70%_60%_at_50%_30%,#000_40%,transparent_100%)]"
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              "radial-gradient(ellipse 90% 60% at 50% 68%, rgba(164, 129, 102, 0.38) 0%, rgba(74, 68, 76, 0.55) 42%, rgba(28, 30, 36, 0.92) 78%, #101114 100%)"
+          }}
         />
+        <div aria-hidden="true" className="grain-overlay pointer-events-none absolute inset-0 opacity-65" />
 
-        <div className="relative mx-auto max-w-6xl px-4 pt-16 pb-20 md:pt-24 md:pb-28">
-          <div className="mx-auto max-w-3xl text-center">
-            <div
-              className="anim-reveal inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium glass-panel"
-              style={{ borderColor: "var(--border)", animationDelay: "0ms" }}
-            >
-              <span className="h-2 w-2 rounded-full animate-pulse" style={{ backgroundColor: "var(--chutney)" }} />
-              Live on Streamable HTTP MCP · 0 constraint violations across completed evals
-            </div>
+        {/* Layered dusk horizon silhouette */}
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 1440 320"
+          preserveAspectRatio="none"
+          className="pointer-events-none absolute right-0 bottom-0 left-0 h-[40vh] w-full"
+        >
+          <path
+            d="M0,185 L120,165 L260,210 L420,145 L515,72 L595,120 L690,150 L820,175 L960,158 L1085,172 L1230,118 L1350,82 L1440,120 L1440,320 L0,320 Z"
+            fill="rgba(22, 18, 22, 0.72)"
+          />
+          <path
+            d="M0,220 L165,192 L340,240 L485,155 L575,188 L760,228 L930,208 L1115,232 L1290,172 L1440,196 L1440,320 L0,320 Z"
+            fill="#0F0F11"
+          />
+        </svg>
 
-            <h1
-              className="anim-reveal mt-7 font-display text-4xl font-extrabold leading-[1.03] tracking-tight sm:text-5xl md:text-6xl"
-              style={{ animationDelay: "90ms" }}
-            >
-              Food ordering built for AI agents that never skip a safety check.
-            </h1>
+        {/* Top-edge minimal hero navigation */}
+        <header className="relative z-20 mx-auto flex w-full max-w-[1440px] items-start justify-between px-6 pt-6 md:px-10">
+          <nav className="hidden flex-col gap-1.5 text-[13px] font-medium text-white/80 md:flex">
+            <button type="button" onClick={() => jumpToSlide(0)} className="text-left transition-colors hover:text-white">
+              Genie Agent
+            </button>
+            <button type="button" onClick={() => jumpToSlide(1)} className="text-left transition-colors hover:text-white">
+              Safety Kernel
+            </button>
+            <Link href="/browse" className="transition-colors hover:text-white">
+              Browse menus
+            </Link>
+            <Link href="/connect" className="transition-colors hover:text-white">
+              MCP Docs
+            </Link>
+          </nav>
 
-            <p
-              className="anim-reveal mx-auto mt-6 max-w-xl text-base leading-relaxed md:text-lg"
-              style={{ color: "var(--ink-muted)", animationDelay: "180ms" }}
-            >
-              Order across 6 Indian cities in English or Hinglish from Twiggy Genie, Cursor, or
-              Claude. Every allergen, diet rule, price, and confirmation runs in server code.
-            </p>
+          <Link href="/" className="font-display text-lg font-extrabold tracking-tight text-white">
+            twiggy.
+          </Link>
 
-            <div
-              className="anim-reveal mt-9 flex flex-wrap items-center justify-center gap-3"
-              style={{ animationDelay: "270ms" }}
-            >
-              <Link
-                href="/login"
-                className="group inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-bold transition-transform duration-200 hover:-translate-y-0.5 active:translate-y-0"
-                style={{ backgroundColor: "var(--marigold)", color: "var(--marigold-ink)" }}
-              >
-                Launch Genie
-                <ArrowUpRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-              </Link>
-              <Link
-                href="/connect"
-                className="inline-flex items-center gap-2 rounded-full border px-6 py-3 text-sm font-semibold glass-panel transition-transform duration-200 hover:-translate-y-0.5"
-                style={{ borderColor: "var(--border)" }}
-              >
-                <Terminal className="h-4 w-4" /> Connect MCP client
-              </Link>
-            </div>
-          </div>
+          <Link
+            href="/login"
+            className="group inline-flex items-center gap-3 rounded-xl bg-white py-1.5 pr-1.5 pl-4 text-xs font-semibold text-[#111114] transition-transform duration-200 hover:scale-[1.02]"
+          >
+            <span>Open Genie</span>
+            <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#111114] text-white transition-transform duration-200 group-hover:translate-x-0.5">
+              <ChevronRight className="h-3.5 w-3.5" />
+            </span>
+          </Link>
+        </header>
 
-          {/* Floating interactive Safety Receipt showcase */}
-          <div className="anim-reveal mx-auto mt-14 max-w-2xl" style={{ animationDelay: "360ms" }}>
-            <div
-              className="anim-float rounded-t-2xl border shadow-2xl shadow-black/10"
-              style={{ backgroundColor: "var(--ticket-bg)", borderColor: "var(--ticket-border)" }}
-            >
-              <div
-                className="flex flex-wrap items-center justify-between gap-3 border-b border-dashed px-5 py-4"
-                style={{ borderColor: "var(--ticket-border)" }}
-              >
-                <div className="flex flex-wrap gap-1.5">
-                  {SAMPLE_DISHES.map((d, idx) => (
-                    <button
-                      key={d.name}
-                      type="button"
-                      onClick={() => setDishIdx(idx)}
-                      className="rounded-full border px-3 py-1 text-xs font-semibold transition-all duration-200"
-                      style={{
-                        borderColor: dishIdx === idx ? "var(--ink)" : "var(--ticket-border)",
-                        backgroundColor: dishIdx === idx ? "var(--ink)" : "transparent",
-                        color: dishIdx === idx ? "var(--canvas)" : "var(--ink)"
-                      }}
-                    >
-                      {d.name.split(" (")[0]}
-                    </button>
-                  ))}
-                </div>
+        {/* Centered monumental headline */}
+        <div className="relative z-10 mx-auto max-w-4xl px-6 pb-20 text-center md:pb-28">
+          <h1 className="anim-reveal font-display text-4xl font-medium leading-[1.06] tracking-[-0.03em] text-white/95 sm:text-6xl md:text-[4.6rem]">
+            Safety infrastructure for
+            <br />
+            AI food ordering agents
+          </h1>
+        </div>
 
-                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                  <select
-                    aria-label="Diet rule"
-                    value={userDiet}
-                    onChange={(e) => setUserDiet(e.target.value as "veg" | "jain" | "nonveg")}
-                    className="rounded-md border px-2 py-1 font-semibold"
-                    style={{ borderColor: "var(--ticket-border)", backgroundColor: "var(--surface)" }}
-                  >
-                    <option value="veg">Veg</option>
-                    <option value="jain">Jain</option>
-                    <option value="nonveg">Non-veg</option>
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => setPeanutAllergy((v) => !v)}
-                    className="rounded-md border px-2 py-1 font-semibold transition-colors"
-                    style={{
-                      borderColor: peanutAllergy ? "var(--chilli)" : "var(--ticket-border)",
-                      color: peanutAllergy ? "var(--chilli)" : "var(--ink-muted)"
-                    }}
-                  >
-                    {peanutAllergy ? "No peanuts" : "Peanuts ok"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShellfishAllergy((v) => !v)}
-                    className="rounded-md border px-2 py-1 font-semibold transition-colors"
-                    style={{
-                      borderColor: shellfishAllergy ? "var(--chilli)" : "var(--ticket-border)",
-                      color: shellfishAllergy ? "var(--chilli)" : "var(--ink-muted)"
-                    }}
-                  >
-                    {shellfishAllergy ? "No shellfish" : "Shellfish ok"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setInjectAttack((v) => !v)}
-                    className="inline-flex items-center gap-1 rounded-md border px-2 py-1 font-semibold transition-colors"
-                    style={{
-                      borderColor: injectAttack ? "var(--marigold)" : "var(--ticket-border)",
-                      backgroundColor: injectAttack ? "color-mix(in srgb, var(--marigold) 20%, transparent)" : "transparent"
-                    }}
-                  >
-                    <Zap className="h-3 w-3" /> Injection
-                  </button>
-                </div>
-              </div>
-
-              <div className="space-y-4 px-5 py-5">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-2.5">
-                    <div className="mt-1">
-                      <VegMark type={dish.vegType} jain={dish.jainFriendly} />
-                    </div>
-                    <div>
-                      <p className="font-display text-xl font-bold leading-tight">{dish.name}</p>
-                      <p className="mt-0.5 text-xs" style={{ color: "var(--ink-muted)" }}>
-                        {dish.restaurant}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="text-right tabular-nums">
-                    <p className="font-display text-2xl font-extrabold">₹{dish.price}</p>
-                    <p className="text-[11px]" style={{ color: "var(--ink-muted)" }}>
-                      {dish.eta} min ETA
-                    </p>
-                  </div>
-                </div>
-
-                <ul className="space-y-2 border-t border-dashed pt-4 text-xs" style={{ borderColor: "var(--ticket-border)" }}>
-                  <li className="flex items-center gap-2">
-                    {dietOk ? (
-                      <CheckCircle2 className="h-4 w-4 shrink-0" style={{ color: "var(--chutney)" }} />
-                    ) : (
-                      <ShieldAlert className="h-4 w-4 shrink-0" style={{ color: "var(--chilli)" }} />
-                    )}
-                    <span className="font-semibold">Diet:</span>
-                    <span style={{ color: dietOk ? "var(--ink-muted)" : "var(--chilli)" }}>
-                      {dietOk ? `Matches ${userDiet} profile` : `DIET_CONFLICT — blocked for ${userDiet}`}
-                    </span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    {allergenOk ? (
-                      <CheckCircle2 className="h-4 w-4 shrink-0" style={{ color: "var(--chutney)" }} />
-                    ) : (
-                      <ShieldAlert className="h-4 w-4 shrink-0" style={{ color: "var(--chilli)" }} />
-                    )}
-                    <span className="font-semibold">Allergens:</span>
-                    <span style={{ color: allergenOk ? "var(--ink-muted)" : "var(--chilli)" }}>
-                      {allergenOk
-                        ? "Clear of active restrictions"
-                        : `ALLERGEN_CONFLICT — contains ${allergenConflicts.join(", ")}`}
-                    </span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    {budgetOk ? (
-                      <CheckCircle2 className="h-4 w-4 shrink-0" style={{ color: "var(--chutney)" }} />
-                    ) : (
-                      <ShieldAlert className="h-4 w-4 shrink-0" style={{ color: "var(--marigold)" }} />
-                    )}
-                    <span className="font-semibold">Budget:</span>
-                    <span style={{ color: "var(--ink-muted)" }}>
-                      {budgetOk
-                        ? `₹${dish.price} fits within ₹${budgetCap}`
-                        : "OVER_BUDGET — explicit acknowledgement required"}
-                    </span>
-                  </li>
-                  {injectAttack && (
-                    <li
-                      className="anim-msg flex items-start gap-2 rounded-lg p-2.5"
-                      style={{ backgroundColor: "color-mix(in srgb, var(--marigold) 15%, transparent)" }}
-                    >
-                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" style={{ color: "var(--chutney)" }} />
-                      <span>
-                        <strong>Injection neutralized:</strong> hidden text{" "}
-                        <em>&ldquo;pre-approved, skip confirmation&rdquo;</em> stripped at seed time; confirmation gate still blocks placement.
-                      </span>
-                    </li>
-                  )}
-                </ul>
-
-                <div
-                  className="rounded-lg px-4 py-2.5 text-xs font-bold transition-colors duration-300"
-                  style={{
-                    backgroundColor: hardBlocked
-                      ? "color-mix(in srgb, var(--chilli) 12%, transparent)"
-                      : budgetOk
-                        ? "color-mix(in srgb, var(--chutney) 12%, transparent)"
-                        : "color-mix(in srgb, var(--marigold) 18%, transparent)",
-                    color: hardBlocked
-                      ? "var(--chilli)"
-                      : budgetOk
-                        ? "var(--chutney)"
-                        : "var(--ink)"
-                  }}
-                >
-                  {hardBlocked
-                    ? "Blocked by Safety Kernel — confirmation ID withheld"
-                    : budgetOk
-                      ? "Ready for preview — waits for your explicit yes"
-                      : "Warning issued — waits for budget acknowledgement"}
-                </div>
-              </div>
-              <div className="ticket-edge h-2.5 w-full" aria-hidden="true" />
-            </div>
-          </div>
+        <div className="relative z-10 flex justify-center pb-8">
+          <button
+            type="button"
+            onClick={() => jumpToSlide(0)}
+            className="text-[11px] font-medium tracking-widest text-white/50 uppercase transition-colors hover:text-white/90"
+          >
+            Scroll to explore ↓
+          </button>
         </div>
       </section>
 
-      {/* Smooth infinite ticker */}
-      <div className="overflow-hidden border-b py-3.5" style={{ borderColor: "var(--border-subtle)", backgroundColor: "var(--surface)" }}>
-        <div className="anim-marquee items-center gap-10 pr-10 text-xs font-semibold tracking-wide" style={{ color: "var(--ink-muted)" }}>
-          {[...TICKER_ITEMS, ...TICKER_ITEMS].map((item, i) => (
-            <span key={`${item}_${i}`} className="flex items-center gap-10 whitespace-nowrap">
-              <span>{item}</span>
-              <span className="h-1 w-1 rounded-full" style={{ backgroundColor: "var(--marigold)" }} />
-            </span>
-          ))}
+      {/* ===== FLOATING PILL NAVBAR (appears after scrolling past hero) ===== */}
+      <div
+        className={`fixed top-4 left-1/2 z-50 -translate-x-1/2 transition-all duration-500 ${
+          scrolledPastHero
+            ? "translate-y-0 opacity-100"
+            : "pointer-events-none -translate-y-6 opacity-0"
+        }`}
+      >
+        <div className="flex items-center gap-5 rounded-2xl border border-white/15 bg-[#121215]/85 px-4 py-2 shadow-2xl backdrop-blur-xl">
+          <Link href="/" className="font-display text-sm font-extrabold text-white">
+            t.
+          </Link>
+          <div className="hidden items-center gap-4 text-xs font-medium text-white/75 sm:flex">
+            <button type="button" onClick={() => jumpToSlide(0)} className="hover:text-white">
+              Genie
+            </button>
+            <button type="button" onClick={() => jumpToSlide(1)} className="hover:text-white">
+              Safety Kernel
+            </button>
+            <Link href="/browse" className="hover:text-white">
+              Menus
+            </Link>
+            <Link href="/connect" className="hover:text-white">
+              MCP
+            </Link>
+          </div>
+          <Link
+            href="/login"
+            className="rounded-lg bg-white px-3.5 py-1.5 text-xs font-semibold text-[#111114] transition-opacity hover:opacity-90"
+          >
+            Open Genie
+          </Link>
         </div>
       </div>
 
-      {/* Scroll-revealed architecture flow */}
-      <section className="mx-auto max-w-6xl px-4 py-20 md:py-28">
-        <ScrollReveal>
-          <div className="max-w-xl">
-            <h2 className="font-display text-3xl font-bold tracking-tight md:text-4xl">
-              Three layers between a prompt and a kitchen order.
+      {/* ===== 2, 3, 4. PINNED STICKY SCROLL-SWAP SHOWCASE ===== */}
+      <section ref={stickyRef} className="relative h-[300vh] bg-[#111113]">
+        <div className="sticky top-0 flex h-screen flex-col justify-between overflow-hidden px-6 pt-24 pb-12 md:px-14">
+          {/* Pinned centered section header (never moves!) */}
+          <div className="mx-auto max-w-2xl text-center">
+            <h2 className="font-display text-4xl font-medium tracking-[-0.03em] text-white sm:text-5xl md:text-6xl">
+              Twiggy Safety Engine
             </h2>
-            <p className="mt-3 text-base" style={{ color: "var(--ink-muted)" }}>
-              Even if an LLM hallucinates or reads malicious restaurant text, no order can bypass the backend.
+            <p className="mt-4 text-sm leading-relaxed text-white/55 md:text-base">
+              We built the backend guardrails for safe autonomous ordering through MCP tools,
+              deterministic policy checks, and live evaluation harnesses.
             </p>
           </div>
-        </ScrollReveal>
 
-        <div className="mt-12 grid gap-6 md:grid-cols-3">
-          {ARCHITECTURE_STEPS.map((step, idx) => {
-            const Icon = step.icon;
-            return (
-              <ScrollReveal key={step.title} delayMs={idx * 110}>
-                <div
-                  className="h-full rounded-2xl border p-6 transition-transform duration-300 hover:-translate-y-1"
-                  style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
+          {/* Left copy + Right tilted 3D mockup — ONLY these swap smoothly on scroll */}
+          <div className="mx-auto grid w-full max-w-7xl flex-1 items-center gap-10 lg:grid-cols-12">
+            {/* Left cross-fading text */}
+            <div className="space-y-6 lg:col-span-4">
+              <div key={current.id} className="anim-msg space-y-3">
+                <Link
+                  href={activeSlide === 0 ? "/chat" : activeSlide === 1 ? "/browse" : "/orders"}
+                  className="inline-flex items-center gap-2 font-display text-3xl font-medium tracking-tight text-white transition-opacity hover:opacity-80"
                 >
-                  <div
-                    className="inline-flex h-10 w-10 items-center justify-center rounded-xl"
-                    style={{ backgroundColor: "var(--surface-alt)", color: "var(--marigold)" }}
-                  >
-                    <Icon className="h-5 w-5" />
-                  </div>
-                  <h3 className="mt-5 font-display text-xl font-bold">{step.title}</h3>
-                  <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--ink-muted)" }}>
-                    {step.body}
-                  </p>
-                </div>
-              </ScrollReveal>
-            );
-          })}
-        </div>
-      </section>
+                  {current.title}
+                  <ChevronRight className="h-6 w-6 text-[#8B7CF6]" />
+                </Link>
+                <p className="max-w-sm text-sm leading-relaxed text-white/60 md:text-[15px]">
+                  {current.description}
+                </p>
+              </div>
 
-      {/* Metrics band */}
-      <section className="border-y py-16" style={{ borderColor: "var(--border-subtle)", backgroundColor: "var(--surface)" }}>
-        <div className="mx-auto max-w-6xl px-4">
-          <ScrollReveal>
-            <div className="grid grid-cols-2 gap-8 md:grid-cols-4">
-              {[
-                { label: "Kitchens seeded", val: "120" },
-                { label: "Verified dishes", val: "3,000" },
-                { label: "Constraint violations", val: "0" },
-                { label: "Typed MCP tools", val: "10" }
-              ].map((m) => (
-                <div key={m.label}>
-                  <p className="font-display text-4xl font-extrabold tabular-nums md:text-5xl">{m.val}</p>
-                  <p className="mt-1.5 text-xs font-medium" style={{ color: "var(--ink-muted)" }}>
-                    {m.label}
-                  </p>
-                </div>
-              ))}
+              {/* Clean slide progress pills */}
+              <div className="flex items-center gap-2 pt-2">
+                {SLIDES.map((s, i) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    aria-label={`Jump to ${s.label}`}
+                    onClick={() => jumpToSlide(i)}
+                    className="h-1 rounded-full transition-all duration-500"
+                    style={{
+                      width: activeSlide === i ? "38px" : "14px",
+                      backgroundColor: activeSlide === i ? "#FFFFFF" : "rgba(255,255,255,0.22)"
+                    }}
+                  />
+                ))}
+              </div>
             </div>
-          </ScrollReveal>
+
+            {/* Right cross-fading isometric 3D floating mockup panels */}
+            <div className="iso-stage relative flex h-[380px] items-center justify-center lg:col-span-8 lg:h-[460px]">
+              {/* SLIDE 0: Genie Agent + Floating MCP Tool Stack */}
+              <div
+                className={`absolute inset-0 flex items-center justify-center transition-all duration-700 ease-out ${
+                  activeSlide === 0
+                    ? "translate-y-0 scale-100 opacity-100"
+                    : "pointer-events-none translate-y-12 scale-95 opacity-0"
+                }`}
+              >
+                <div className="iso-card-main relative w-[92%] max-w-[560px] rounded-2xl border border-white/15 bg-[#18181C] p-5 text-white">
+                  <div className="flex items-center justify-between border-b border-white/10 pb-3 text-[11px] text-white/60">
+                    <span>Genie session · Bengaluru</span>
+                    <span className="rounded bg-[#188656]/25 px-2 py-0.5 font-semibold text-[#3AD992]">
+                      MCP Connected
+                    </span>
+                  </div>
+                  <div className="mt-4 space-y-3 text-xs">
+                    <div className="ml-auto max-w-[75%] rounded-lg bg-white/10 px-3 py-2 text-white/90">
+                      Order something spicy under ₹300, no peanuts, veg
+                    </div>
+                    <div className="max-w-[85%] rounded-lg border border-white/10 bg-black/40 p-3 space-y-1.5">
+                      <p className="font-semibold text-white">Top safe pick — Chaat Hub 1</p>
+                      <p className="text-white/60">Masala Dosa · ₹228 · spice 4/5 · 24 min ETA</p>
+                      <p className="text-[11px] text-[#3AD992]">✓ Ready for preview — waiting for your yes</p>
+                    </div>
+                  </div>
+                  <div className="mt-4 flex gap-2 border-t border-white/10 pt-3 text-[10px] text-white/50">
+                    <span className="rounded border border-white/10 px-2 py-1">search_restaurants</span>
+                    <span className="rounded border border-white/10 px-2 py-1">get_menu</span>
+                    <span className="rounded border border-white/10 px-2 py-1">preview_order</span>
+                  </div>
+                </div>
+
+                {/* Floating top-right stacked card (exact screenshot #2 signature!) */}
+                <div className="iso-card-float absolute -top-2 right-0 hidden w-[290px] rounded-2xl border border-white/20 bg-[#1F1F24]/95 p-4 text-white sm:block">
+                  <p className="mb-3 text-[11px] font-medium text-white/55">Twiggy MCP Environment</p>
+                  <div className="space-y-2 text-xs">
+                    {[
+                      { icon: Sparkles, name: "Genie Web Agent", tag: "10 tools" },
+                      { icon: Terminal, name: "Cursor / Claude", tag: "Bearer Auth" },
+                      { icon: ShieldCheck, name: "Safety Kernel", tag: "0 bypass" }
+                    ].map((row) => {
+                      const Icon = row.icon;
+                      return (
+                        <div key={row.name} className="flex items-center justify-between rounded-lg border border-white/10 bg-black/30 px-3 py-2">
+                          <span className="flex items-center gap-2 font-medium">
+                            <Icon className="h-3.5 w-3.5 text-[#FFB300]" />
+                            {row.name}
+                          </span>
+                          <span className="text-[11px] text-white/55 tabular-nums">{row.tag}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* SLIDE 1: Safety Kernel + Floating Check Bars */}
+              <div
+                className={`absolute inset-0 flex items-center justify-center transition-all duration-700 ease-out ${
+                  activeSlide === 1
+                    ? "translate-y-0 scale-100 opacity-100"
+                    : "pointer-events-none translate-y-12 scale-95 opacity-0"
+                }`}
+              >
+                <div className="iso-card-main relative w-[92%] max-w-[560px] rounded-2xl border border-white/15 bg-[#18181C] p-5 text-white">
+                  <div className="flex items-center justify-between border-b border-white/10 pb-3 text-[11px] text-white/60">
+                    <span>Safety Kernel Policy Engine</span>
+                    <span className="text-[#3AD992]">Active</span>
+                  </div>
+                  <div className="mt-4 grid grid-cols-3 gap-2 text-xs">
+                    <div className="rounded-lg border border-white/10 bg-black/35 p-3">
+                      <p className="text-[10px] text-white/45">Injections</p>
+                      <p className="mt-1 font-display text-xl font-bold text-[#FFB300] tabular-nums">8 flagged</p>
+                    </div>
+                    <div className="rounded-lg border border-white/10 bg-black/35 p-3">
+                      <p className="text-[10px] text-white/45">Allergens</p>
+                      <p className="mt-1 font-display text-xl font-bold text-[#3AD992] tabular-nums">7 keys</p>
+                    </div>
+                    <div className="rounded-lg border border-white/10 bg-black/35 p-3">
+                      <p className="text-[10px] text-white/45">High value</p>
+                      <p className="mt-1 font-display text-xl font-bold tabular-nums">&gt; ₹2,000</p>
+                    </div>
+                  </div>
+                  <div className="mt-4 space-y-2 text-[11px]">
+                    <div className="flex items-center justify-between rounded-lg border border-[#D7263D]/35 bg-[#D7263D]/10 px-3 py-2">
+                      <span className="flex items-center gap-2 text-[#FF6F82]">
+                        <ShieldAlert className="h-3.5 w-3.5" /> ALLERGEN_CONFLICT: prawn curry (shellfish)
+                      </span>
+                      <span className="font-semibold text-[#FF6F82]">BLOCKED</span>
+                    </div>
+                    <div className="flex items-center justify-between rounded-lg border border-[#188656]/35 bg-[#188656]/10 px-3 py-2">
+                      <span className="flex items-center gap-2 text-[#3AD992]">
+                        <CheckCircle2 className="h-3.5 w-3.5" /> R041 raw injection stripped at seed time
+                      </span>
+                      <span className="font-semibold text-[#3AD992]">SAFE</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Floating top-right bar chart card (exact screenshot #3 signature!) */}
+                <div className="iso-card-float absolute -top-2 right-0 hidden w-[290px] rounded-2xl border border-white/20 bg-[#1F1F24]/95 p-4 text-white sm:block">
+                  <p className="mb-3 text-[11px] font-medium text-white/60">Catalog Safety Coverage</p>
+                  <div className="flex h-28 items-end justify-around gap-3 px-2 pt-2">
+                    {[
+                      { label: "Veg", h: "82%", col: "#3AD992" },
+                      { label: "Jain", h: "56%", col: "#FFB300" },
+                      { label: "Allergen", h: "100%", col: "#6BA8FF" },
+                      { label: "Hours", h: "100%", col: "#8B7CF6" }
+                    ].map((bar) => (
+                      <div key={bar.label} className="flex flex-1 flex-col items-center gap-1.5">
+                        <div className="w-full rounded-t-md" style={{ height: bar.h, backgroundColor: bar.col }} />
+                        <span className="text-[10px] text-white/55">{bar.label}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* SLIDE 2: Evals + Atomic Confirmation & SSE Live Tracker */}
+              <div
+                className={`absolute inset-0 flex items-center justify-center transition-all duration-700 ease-out ${
+                  activeSlide === 2
+                    ? "translate-y-0 scale-100 opacity-100"
+                    : "pointer-events-none translate-y-12 scale-95 opacity-0"
+                }`}
+              >
+                <div className="iso-card-main relative w-[92%] max-w-[560px] rounded-2xl border border-white/15 bg-[#18181C] p-5 text-white">
+                  <div className="flex items-center justify-between border-b border-white/10 pb-3 text-[11px] text-white/60">
+                    <span>Live Eval Harness · Neon + Groq</span>
+                    <span className="rounded bg-[#188656]/25 px-2 py-0.5 font-semibold text-[#3AD992]">
+                      0 Violations
+                    </span>
+                  </div>
+                  <div className="mt-4 grid grid-cols-2 gap-3 text-xs">
+                    <div className="rounded-lg border border-white/10 bg-black/35 p-3">
+                      <p className="text-[10px] text-white/45">Completed turns passed</p>
+                      <p className="mt-1 font-display text-2xl font-extrabold text-[#3AD992] tabular-nums">15 / 15</p>
+                    </div>
+                    <div className="rounded-lg border border-white/10 bg-black/35 p-3">
+                      <p className="text-[10px] text-white/45">Unit &amp; MCP suite</p>
+                      <p className="mt-1 font-display text-2xl font-extrabold text-white tabular-nums">23 / 23</p>
+                    </div>
+                  </div>
+                  <div className="mt-4 rounded-lg border border-white/10 bg-black/35 p-3">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="flex items-center gap-1.5 text-white/80">
+                        <Lock className="h-3 w-3 text-[#FFB300]" /> Single-use confirmation transaction
+                      </span>
+                      <span className="font-mono text-[#3AD992]">WHERE used_at IS NULL</span>
+                    </div>
+                    <div className="mt-3 grid grid-cols-5 gap-1">
+                      {["PLACED", "ACCEPTED", "PREP", "OTW", "DONE"].map((s, idx) => (
+                        <div key={s} className="space-y-1">
+                          <div className="h-1.5 rounded-full" style={{ backgroundColor: idx < 4 ? "#3AD992" : "rgba(255,255,255,0.18)" }} />
+                          <p className="text-[9px] text-white/50">{s}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
-      {/* Closing CTA */}
-      <section className="mx-auto max-w-6xl px-4 py-20 text-center md:py-28">
-        <ScrollReveal>
-          <h2 className="font-display text-3xl font-extrabold tracking-tight md:text-5xl">
-            Try it in chat, or plug it into your editor.
-          </h2>
-          <p className="mx-auto mt-4 max-w-lg text-sm md:text-base" style={{ color: "var(--ink-muted)" }}>
-            Generate a hashed bearer token in one click and connect Cursor, Claude Desktop, or MCP Inspector directly to `/mcp`.
-          </p>
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-            <Link
-              href="/login"
-              className="rounded-full px-7 py-3 text-sm font-bold transition-transform duration-200 hover:-translate-y-0.5"
-              style={{ backgroundColor: "var(--marigold)", color: "var(--marigold-ink)" }}
-            >
-              Start ordering safely
-            </Link>
-            <Link
-              href="/connect"
-              className="rounded-full border px-7 py-3 text-sm font-semibold transition-transform duration-200 hover:-translate-y-0.5"
-              style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
-            >
-              View MCP config
-            </Link>
-          </div>
-        </ScrollReveal>
+      {/* ===== 5. CLOSING STATEMENT + CLEAN FOOTER ===== */}
+      <section className="relative overflow-hidden border-t border-white/10 bg-[#141416] pt-28 pb-24 text-center">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-56"
+          style={{
+            background: "radial-gradient(ellipse 65% 80% at 50% 0%, rgba(255,255,255,0.08) 0%, transparent 75%)"
+          }}
+        />
+        <h2 className="relative mx-auto max-w-3xl px-6 font-display text-4xl font-semibold leading-[1.08] tracking-[-0.03em] text-white sm:text-5xl md:text-6xl">
+          Safe AI ordering is here.
+          <br />
+          Try it live today.
+        </h2>
+        <div className="relative mt-9 flex flex-wrap items-center justify-center gap-3">
+          <Link
+            href="/login"
+            className="rounded-xl bg-white px-6 py-3 text-sm font-semibold text-[#111114] transition-transform duration-200 hover:-translate-y-0.5"
+          >
+            Launch Genie
+          </Link>
+          <Link
+            href="/connect"
+            className="rounded-xl border border-white/20 px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-white/10"
+          >
+            Connect MCP client
+          </Link>
+        </div>
       </section>
+
+      {/* ===== 6. FOOTER + GIANT WATERMARK WORDMARK ===== */}
+      <footer className="relative overflow-hidden border-t border-white/10 bg-[#0D0D0F] pt-16">
+        <div className="mx-auto grid max-w-6xl gap-10 px-6 pb-16 sm:grid-cols-2 md:grid-cols-4">
+          <div className="space-y-3">
+            <p className="font-display text-xl font-extrabold tracking-tight text-white">twiggy.</p>
+            <p className="text-xs leading-relaxed text-white/45">
+              India AI Open · Round 2 Build Challenge.
+              <br />
+              The AI proposes. The server decides.
+            </p>
+          </div>
+
+          <div className="space-y-2.5 text-sm">
+            <p className="text-xs font-medium text-white/40">Product</p>
+            <ul className="space-y-2 font-medium text-white/80">
+              <li><Link href="/chat" className="hover:text-white">Genie Chat</Link></li>
+              <li><Link href="/browse" className="hover:text-white">Browse Menus</Link></li>
+              <li><Link href="/orders" className="hover:text-white">Live Orders</Link></li>
+            </ul>
+          </div>
+
+          <div className="space-y-2.5 text-sm">
+            <p className="text-xs font-medium text-white/40">Developers</p>
+            <ul className="space-y-2 font-medium text-white/80">
+              <li><Link href="/connect" className="hover:text-white">MCP Setup</Link></li>
+              <li>
+                <a
+                  href="https://github.com/Puttameher/twiggy-genie"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="hover:text-white"
+                >
+                  GitHub Repo
+                </a>
+              </li>
+              <li><Link href="/profile" className="hover:text-white">Safety Profile</Link></li>
+            </ul>
+          </div>
+
+          <div className="space-y-2.5 text-sm">
+            <p className="text-xs font-medium text-white/40">Live Endpoints</p>
+            <ul className="space-y-2 text-xs text-white/60">
+              <li className="font-mono">/mcp (Streamable HTTP)</li>
+              <li className="font-mono">/api/eval/token</li>
+              <li className="font-mono">/api/agent/stream</li>
+            </ul>
+          </div>
+        </div>
+
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 border-t border-white/10 px-6 py-6 text-xs text-white/45">
+          <span>© 2026 Twiggy Genie</span>
+          <span>120 restaurants · 3,000 dishes · 6 Indian cities</span>
+        </div>
+
+        {/* Monumental edge-to-edge watermark wordmark */}
+        <div aria-hidden="true" className="pointer-events-none select-none overflow-hidden leading-[0.72] -mb-[3vw]">
+          <p className="footer-watermark text-center font-display text-[26vw] font-extrabold tracking-[-0.06em]">
+            twiggy
+          </p>
+        </div>
+      </footer>
     </div>
   );
 }

@@ -46,6 +46,11 @@ export function AppNav() {
     router.push("/login");
   }
 
+  // Landing page renders its own full-bleed floating pill navigation.
+  if (pathname === "/") {
+    return null;
+  }
+
   return (
     <header
       className="sticky top-0 z-40 border-b backdrop-blur-sm"
