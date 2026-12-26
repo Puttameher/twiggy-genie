@@ -178,8 +178,34 @@ export default function BrowsePage() {
               ))}
             </div>
           ) : restaurants.length === 0 ? (
-            <div className="glass-card rounded-2xl p-8 text-center text-xs" style={{ color: "var(--ink-muted)" }}>
-              No matching kitchens. Try clearing a filter.
+            <div className="glass-card space-y-3 rounded-2xl p-6 text-center text-xs" style={{ color: "var(--ink-muted)" }}>
+              <p className="font-semibold text-white/90">
+                No {openOnly ? "open " : ""}kitchens in {city} right now (IST).
+              </p>
+              <p>Late-night 18:00–02:00 IST kitchens are open in Mumbai, Hyderabad, and Chennai.</p>
+              <div className="flex flex-wrap justify-center gap-2 pt-1">
+                {["Mumbai", "Hyderabad", "Chennai"].map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => setCity(c)}
+                    className="rounded-full border px-3 py-1 font-semibold transition-colors hover:border-[var(--marigold)]"
+                    style={{ borderColor: "var(--border)", color: "var(--marigold)" }}
+                  >
+                    {c}
+                  </button>
+                ))}
+                {openOnly && (
+                  <button
+                    type="button"
+                    onClick={() => setOpenOnly(false)}
+                    className="rounded-full border px-3 py-1 font-semibold"
+                    style={{ borderColor: "var(--border)", color: "var(--ink)" }}
+                  >
+                    Show closed menus
+                  </button>
+                )}
+              </div>
             </div>
           ) : (
             restaurants.map((r) => {

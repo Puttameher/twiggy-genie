@@ -95,13 +95,14 @@ function buildFallbackFromTrace(toolTrace: ToolTraceEntry[]): string {
       : [];
     const safe = dishes.filter((d) => d.safeForUser !== false).slice(0, 3);
     if (safe.length > 0) {
+      const closedNote = rest?.isOpenNow === false ? " *(currently closed in IST — preview only)*" : "";
       const header = rest?.name
-        ? `Here are top safe picks from **${rest.name}**${rest.etaMinutes ? ` (${rest.etaMinutes} min ETA)` : ""}:`
+        ? `Here are top safe picks from **${rest.name}**${rest.etaMinutes ? ` (${rest.etaMinutes} min ETA)` : ""}${closedNote}:`
         : "Here are top safe picks I found:";
       const lines = safe.map(
         (d) => `- **${d.name}** — ₹${d.price}, spice ${d.spiceLevel}/5, ${d.vegType}`
       );
-      return `${header}\n${lines.join("\n")}\n\nWant me to add one of these to your Safety Receipt?`;
+      return `${header}\n${lines.join("\n")}\n\nClick **+ Add** on any dish box below or tell me which one you want on your ticket.`;
     }
   }
 
@@ -109,13 +110,17 @@ function buildFallbackFromTrace(toolTrace: ToolTraceEntry[]): string {
   if (searchEntry) {
     const payload = parseToolPayload(searchEntry.outputSummary);
     const rests = Array.isArray(payload?.restaurants)
-      ? (payload.restaurants as Array<{ name: string; cuisine: string; rating: number; etaMinutes: number; isOpenNow: boolean }>)
+      ? (payload.restaurants as Array<{ name: string; cuisine: string; city?: string; rating: number; etaMinutes: number; isOpenNow: boolean }>)
       : [];
     if (rests.length > 0) {
       const lines = rests.slice(0, 3).map(
-        (r) => `- **${r.name}** (${r.cuisine}) — ${r.rating}★, ${r.etaMinutes} min${r.isOpenNow ? "" : " · Closed"}`
+        (r) => `- **${r.name}** (${r.cuisine}${r.city ? `, ${r.city}` : ""}) — ${r.rating}★, ${r.etaMinutes} min${r.isOpenNow ? "" : " · Closed now (IST)"}`
       );
-      return `I found these options for you:\n${lines.join("\n")}\n\nWhich restaurant menu should I open?`;
+      return `Here are kitchens matching your request:\n${lines.join("\n")}\n\nClick any restaurant card below to browse its top safe dishes.`;
+    }
+    const note = typeof payload?.note === "string" ? payload.note : null;
+    if (note) {
+      return note;
     }
   }
 
@@ -149,7 +154,7 @@ function buildFallbackFromTrace(toolTrace: ToolTraceEntry[]): string {
     }
   }
 
-  return "I checked the catalog for your request. Tell me your cuisine, spice level, or budget and I'll pick the top 3 safe dishes for you.";
+  return "Tell me what you're in the mood for — or try a city with overnight kitchens open right now (**Mumbai**, **Hyderabad**, or **Chennai**).";
 }
 
 /**
@@ -376,21 +381,37 @@ export async function streamGenieTurn(
       } as ToolSet[string];
     }
 
-    const result = streamText({
-      model,
-      system: buildGenieSystemPrompt(input.user),
-      messages: input.messages,
-      tools: streamingTools,
-      stopWhen: stepCountIs(input.maxSteps ?? 10)
-    });
-
     let fullText = "";
-    for await (const delta of result.textStream) {
-      fullText += delta;
-      onEvent({ type: "text-delta", text: delta });
+    let inputTokens = 0;
+    let outputTokens = 0;
+
+    try {
+      const result = streamText({
+        model,
+        system: buildGenieSystemPrompt(input.user),
+        messages: input.messages,
+        tools: streamingTools,
+        stopWhen: stepCountIs(input.maxSteps ?? 10)
+      });
+
+      for await (const delta of result.textStream) {
+        fullText += delta;
+        onEvent({ type: "text-delta", text: delta });
+      }
+
+      // result.usage throws AI_NoOutputGeneratedError in AI SDK v7 when stream was empty!
+      try {
+        const usageRaw = await result.usage;
+        inputTokens = usageRaw?.inputTokens ?? 0;
+        outputTokens = usageRaw?.outputTokens ?? 0;
+      } catch {
+        // Safe to ignore — fallback synthesis below guarantees a helpful reply
+      }
+    } catch (streamErr) {
+      console.warn("streamText terminated early, falling back to synthesis:", streamErr instanceof Error ? streamErr.message : streamErr);
     }
 
-    // Never leave the user with a blank / "Done." reply after tool calls!
+    // Never leave the user with an empty / "No output generated" reply!
     if (fullText.trim().length === 0) {
       fullText = await synthesizeIfEmpty({
         model,
@@ -401,9 +422,6 @@ export async function streamGenieTurn(
       });
     }
 
-    const usageRaw = await result.usage;
-    const inputTokens = usageRaw?.inputTokens ?? 0;
-    const outputTokens = usageRaw?.outputTokens ?? 0;
     const output: AgentTurnOutput = {
       text: fullText,
       toolTrace,
@@ -457,15 +475,24 @@ export async function runGenieTurn(input: AgentTurnInput): Promise<AgentTurnOutp
       }
     );
 
-    const result = await generateText({
-      model,
-      system: buildGenieSystemPrompt(input.user),
-      messages: input.messages,
-      tools,
-      stopWhen: stepCountIs(input.maxSteps ?? 10)
-    });
+    let text = "";
+    let inputTokens = 0;
+    let outputTokens = 0;
+    try {
+      const result = await generateText({
+        model,
+        system: buildGenieSystemPrompt(input.user),
+        messages: input.messages,
+        tools,
+        stopWhen: stepCountIs(input.maxSteps ?? 10)
+      });
+      text = result.text.trim();
+      inputTokens = result.usage?.inputTokens ?? 0;
+      outputTokens = result.usage?.outputTokens ?? 0;
+    } catch (genErr) {
+      console.warn("generateText terminated early, falling back to synthesis:", genErr instanceof Error ? genErr.message : genErr);
+    }
 
-    let text = result.text.trim();
     if (text.length === 0) {
       text = await synthesizeIfEmpty({
         model,
@@ -474,9 +501,6 @@ export async function runGenieTurn(input: AgentTurnInput): Promise<AgentTurnOutp
         toolTrace
       });
     }
-
-    const inputTokens = result.usage?.inputTokens ?? 0;
-    const outputTokens = result.usage?.outputTokens ?? 0;
 
     return {
       text,

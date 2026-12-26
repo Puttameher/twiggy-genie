@@ -41,6 +41,16 @@ interface InlineDishCard {
   safeForUser?: boolean;
 }
 
+interface InlineRestaurantCard {
+  id: string;
+  name: string;
+  cuisine: string;
+  city?: string;
+  rating: number;
+  etaMinutes: number;
+  isOpenNow: boolean;
+}
+
 interface ChatMessage {
   id: string;
   role: "user" | "assistant";
@@ -48,6 +58,7 @@ interface ChatMessage {
   toolTrace?: ToolTraceEntry[];
   streamingTools?: string[];
   inlineDishes?: InlineDishCard[];
+  inlineRestaurants?: InlineRestaurantCard[];
   meta?: string;
 }
 
@@ -186,6 +197,25 @@ function extractInlineDishes(trace: ToolTraceEntry[]): InlineDishCard[] {
       spiceLevel: Number(d.spiceLevel ?? 0),
       etaMinutes: rest?.etaMinutes,
       safeForUser: d.safeForUser !== false
+    }));
+}
+
+function extractInlineRestaurants(trace: ToolTraceEntry[]): InlineRestaurantCard[] {
+  const searchEntry = [...trace].reverse().find((t) => t.toolName === "search_restaurants");
+  if (!searchEntry) return [];
+  const payload = parseTracePayload(searchEntry.outputSummary);
+  const rests = Array.isArray(payload?.restaurants) ? payload.restaurants : [];
+  return rests
+    .filter((r): r is Record<string, unknown> => Boolean(r && typeof r === "object"))
+    .slice(0, 3)
+    .map((r) => ({
+      id: String(r.id),
+      name: String(r.name),
+      cuisine: String(r.cuisine ?? ""),
+      city: typeof r.city === "string" ? r.city : undefined,
+      rating: Number(r.rating ?? 4),
+      etaMinutes: Number(r.etaMinutes ?? 25),
+      isOpenNow: Boolean(r.isOpenNow)
     }));
 }
 
@@ -458,7 +488,8 @@ export default function ChatPage() {
                   ...m,
                   streamingTools: (m.streamingTools ?? []).filter((t, i, arr) => i !== arr.indexOf(payload.toolName)),
                   toolTrace: nextTrace,
-                  inlineDishes: extractInlineDishes(nextTrace)
+                  inlineDishes: extractInlineDishes(nextTrace),
+                  inlineRestaurants: extractInlineRestaurants(nextTrace)
                 };
               })
             );
@@ -479,6 +510,7 @@ export default function ChatPage() {
                   content: (payload.text || m.content || "").trim() || "Pick one of the safe dishes below.",
                   toolTrace: trace,
                   inlineDishes: extractInlineDishes(trace),
+                  inlineRestaurants: extractInlineRestaurants(trace),
                   streamingTools: [],
                   meta: `${payload.modelId} · ${(payload.latencyMs / 1000).toFixed(1)}s`
                 };
@@ -824,8 +856,7 @@ export default function ChatPage() {
                                 return (
                                   <div
                                     key={d.id}
-                                    className="flex flex-col justify-between rounded-xl border p-3 transition-all duration-200 hover:border-white/25"
-                                    style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
+                                    className="glass-card flex flex-col justify-between rounded-2xl p-3.5 transition-all duration-200 hover:-translate-y-0.5 hover:border-[rgba(226,179,132,0.42)]"
                                   >
                                     <div>
                                       <div className="flex items-center justify-between gap-1">
@@ -840,14 +871,15 @@ export default function ChatPage() {
                                       )}
                                     </div>
                                     <div className="mt-3 flex items-center justify-between">
-                                      <span className="text-xs font-extrabold tabular-nums">₹{d.price}</span>
+                                      <span className="font-display text-sm font-extrabold tabular-nums">₹{d.price}</span>
                                       <button
                                         type="button"
                                         onClick={() => void handleDirectAdd(d.id, d.name)}
-                                        className="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-bold transition-transform active:scale-95"
+                                        className="inline-flex items-center gap-1 rounded-full border px-3 py-1 text-[11px] font-bold transition-transform active:scale-95"
                                         style={{
-                                          backgroundColor: isAdded ? "var(--chutney)" : "var(--surface-alt)",
-                                          color: isAdded ? "#0B1510" : "var(--ink)"
+                                          borderColor: isAdded ? "var(--chutney)" : "rgba(226,179,132,0.3)",
+                                          backgroundColor: isAdded ? "var(--chutney)" : "rgba(226,179,132,0.12)",
+                                          color: isAdded ? "#0B1510" : "var(--marigold)"
                                         }}
                                       >
                                         {isAdded ? <><Check className="h-3 w-3" /> Added</> : <><Plus className="h-3 w-3" /> Add</>}
@@ -858,6 +890,45 @@ export default function ChatPage() {
                               })}
                             </div>
                           )}
+
+                          {/* Interactive Restaurant Cards when search returns kitchens but menu hasn't been opened yet */}
+                          {(!m.inlineDishes || m.inlineDishes.length === 0) &&
+                            m.inlineRestaurants &&
+                            m.inlineRestaurants.length > 0 && (
+                              <div className="grid gap-2 pt-1 sm:grid-cols-3">
+                                {m.inlineRestaurants.map((r) => (
+                                  <button
+                                    key={r.id}
+                                    type="button"
+                                    onClick={() =>
+                                      void sendTurn(`Show me top 3 safe dishes from ${r.name} (${r.id})`)
+                                    }
+                                    className="glass-card flex flex-col justify-between rounded-2xl p-3.5 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-[rgba(226,179,132,0.42)]"
+                                  >
+                                    <div>
+                                      <div className="flex items-center justify-between gap-1 text-[10px]">
+                                        <span style={{ color: r.isOpenNow ? "var(--chutney)" : "var(--chilli)" }}>
+                                          {r.isOpenNow ? "Open now" : "Closed (IST)"}
+                                        </span>
+                                        <span className="font-semibold tabular-nums" style={{ color: "var(--marigold)" }}>
+                                          {r.rating}★
+                                        </span>
+                                      </div>
+                                      <p className="mt-1.5 truncate text-xs font-bold">{r.name}</p>
+                                      <p className="mt-0.5 truncate text-[10px]" style={{ color: "var(--ink-muted)" }}>
+                                        {r.cuisine}{r.city ? ` · ${r.city}` : ""} · {r.etaMinutes}m
+                                      </p>
+                                    </div>
+                                    <span
+                                      className="mt-3 inline-flex items-center gap-1 text-[11px] font-semibold"
+                                      style={{ color: "var(--marigold)" }}
+                                    >
+                                      View dishes <ArrowRight className="h-3 w-3" />
+                                    </span>
+                                  </button>
+                                ))}
+                              </div>
+                            )}
 
                           {m.toolTrace && m.toolTrace.length > 0 && (
                             <div className="pt-0.5">

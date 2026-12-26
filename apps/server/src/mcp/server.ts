@@ -73,6 +73,13 @@ export function createUserMcpServer(service: CommerceService, userId: string): M
           openHours: r.openHours,
           priceBand: r.priceBand
         }));
+        if (restaurants.length === 0 && parsed.openOnly) {
+          return okResult({
+            count: 0,
+            restaurants: [],
+            note: `No restaurants in ${parsed.city ?? "your profile city"} are open right now in IST (late-night 18:00–02:00 IST kitchens are available in Mumbai, Hyderabad, and Chennai). You can switch city or browse closed menus (openOnly: false), though closed restaurants cannot accept orders.`
+          });
+        }
         return okResult({ count: restaurants.length, restaurants });
       } catch (err) {
         return errorResult(err);
