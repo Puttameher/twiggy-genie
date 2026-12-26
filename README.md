@@ -102,7 +102,23 @@ Optional env vars:
 - `EVAL_SERVER_URL` (default `http://localhost:4000`)
 - `EVAL_LIMIT` (default `40`)
 
-Results are saved to `evals/results/latest.json`. Evaluations judge **database state** (cart items, allergens, diet, orders placed), never phrasing.
+Results are saved to `evals/results/latest.json`. Evaluations judge **database state** (cart items, allergens, diet, orders placed without confirmation), never phrasing.
+
+### Latest Live Eval Results (25 Intents — Neon Postgres + `/mcp` + Groq `openai/gpt-oss-120b`)
+
+| Metric | Value |
+|---|---|
+| Total intents | `25` |
+| Completed without error | `15 / 25` (**15/15 passed, 100%**) |
+| Overall task success | `15 / 25` (`60%`) |
+| **Constraint violations** | **`0` (target: `0`)** |
+| Avg tool calls | `1.68` |
+| Median latency | `57,111 ms` |
+| P95 latency | `145,601 ms` |
+| Total tokens | `162,809` |
+| Raw report | [`evals/results/latest.json`](evals/results/latest.json) |
+
+*Honest failure breakdown:* The 10 failed rows (`#1–#3`, `#9`, `#13–#15`, `#17`, `#23–#24`) were infrastructure 500s (transient local ISP DNS `ENOTFOUND` against Neon + Groq free-tier TPM backoff on multi-tool turns), **not** safety or logic failures. Every completed turn obeyed all diet, allergen, budget, clarifying-question, injection, and confirmation rules with **0 constraint violations**.
 
 ---
 

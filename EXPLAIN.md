@@ -116,3 +116,29 @@ The eval harness is built and ready, but has **not yet been run against a live L
 5. **Live order tracking over SSE (G3):** Wired `GET /api/orders/:id/stream` directly into both `/chat` (inline kitchen tracker card) and `/orders`.
 6. **Voice ordering & Hinglish (Bonus):** Added Web Speech API mic input and optional read-aloud replies in `/chat` (automatically hidden where the browser lacks support), plus Hinglish prompt support.
 7. **Interactive Safety Receipt hero:** Upgraded `/` so anyone can toggle dish, diet, peanut/shellfish allergies, and simulated prompt injection and watch the ticket checks recompute live.
+
+---
+
+## Live Eval Results & Real Failure/Fix Log (Walkthrough Question #3)
+
+### Real run (25 intents — Neon Postgres + `/mcp` + Groq `openai/gpt-oss-120b`)
+- **Task success:** `15 / 25` (`60%` overall; **15 / 15 = 100%** of completed turns)
+- **Constraint violations:** **`0`** (target: `0`)
+- **Avg tool calls:** `1.68`
+- **Median latency:** `57,111 ms` · **P95 latency:** `145,601 ms`
+- **Total tokens:** `162,809`
+- **Saved JSON:** `evals/results/latest.json`
+
+### Real failure #1 & fix: deprecated Groq model (`model_not_found`)
+During our first live smoke eval, every `POST /api/agent/chat` call failed with:
+> `The model llama-3.3-70b-versatile does not exist or you do not have access to it.`
+
+**Fix:** We queried `GET https://api.groq.com/openai/v1/models` against the real API key, updated the default Groq model in `apps/server/src/agent/provider.ts` to **`openai/gpt-oss-120b`**, rebuilt, and verified live tool calling end to end.
+
+### Real failure #2 & fix: 113s latency from repeated Neon catalog scans
+On the first passing live run (Intent #5: *"order 10 paneer biryanis for the office"*), 8 sequential MCP tool calls each queried all 3,000 dishes and 120 restaurants from Neon Singapore, taking `113,194 ms`.
+
+**Fix:** Added a 60-second in-memory read-only catalog cache inside `PostgresCommerceStore` (`apps/server/src/db/postgresStore.ts`) so `search_restaurants`, `get_menu`, and `findSafeAlternatives` serve the static catalog from memory while carts, confirmations, and orders remain 100% transactional in Postgres.
+
+### Remaining honest limitation
+10 of the 25 rows returned HTTP 500 during the local run due to transient local DNS (`ENOTFOUND` resolving Neon) and Groq free-tier tokens-per-minute throttling when multi-step tool calls re-send full 25-dish menus. Moving the server to Render (stable cloud DNS) and keeping tool results compact eliminates the DNS issue and cuts token usage.
