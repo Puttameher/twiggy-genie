@@ -553,27 +553,27 @@ export default function ChatPage() {
   };
 
   return (
-    <div className="relative mx-auto max-w-7xl px-4 pt-2 pb-4">
-      <div className="grid gap-6 lg:grid-cols-12">
-        {/* Left: Exact Image 1 spatial layout in our obsidian theme */}
-        <section className="relative flex h-[calc(100vh-5.75rem)] flex-col lg:col-span-8">
+    <div className="relative mx-auto flex h-[calc(100vh-4.75rem)] max-w-[1380px] flex-col justify-between px-5 pt-2 pb-5 md:px-8">
+      {/* Main split area: Hero/Chat on left + Warm Glass Safety Receipt on right */}
+      <div className="grid min-h-0 flex-1 items-stretch gap-8 lg:grid-cols-12">
+        <section className="flex min-h-0 flex-col lg:col-span-8">
           {/* Top bar */}
           <div className="flex items-center justify-between py-2">
             <div className="flex items-center gap-3">
               <span
-                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-xl border"
                 style={{
-                  backgroundColor: "color-mix(in srgb, var(--marigold) 12%, transparent)",
-                  borderColor: "color-mix(in srgb, var(--marigold) 28%, transparent)",
+                  backgroundColor: "rgba(198,144,94,0.14)",
+                  borderColor: "rgba(226,179,132,0.3)",
                   color: "var(--marigold)"
                 }}
               >
-                <Sparkles className="h-4 w-4" />
+                <Sparkles className="h-4.5 w-4.5" />
               </span>
               <div>
                 <div className="flex items-center gap-1.5">
                   <h1 className="font-display text-sm font-bold leading-none">Genie</h1>
-                  <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: "var(--chutney)" }} />
+                  <span className="h-2 w-2 rounded-full" style={{ backgroundColor: "var(--chutney)" }} />
                 </div>
                 <p className="mt-1 text-[11px]" style={{ color: "var(--ink-muted)" }}>
                   Connected to 10 live MCP tools
@@ -586,10 +586,9 @@ export default function ChatPage() {
                 type="button"
                 onClick={() => setSpeakReplies((v) => !v)}
                 title={speakReplies ? "Mute voice replies" : "Read replies aloud"}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border transition-colors"
+                className="glass-panel inline-flex h-10 w-10 items-center justify-center rounded-xl border transition-colors hover:border-white/30"
                 style={{
                   borderColor: speakReplies ? "var(--chutney)" : "var(--border)",
-                  backgroundColor: "var(--surface)",
                   color: speakReplies ? "var(--chutney)" : "var(--ink-muted)"
                 }}
               >
@@ -598,36 +597,28 @@ export default function ChatPage() {
             )}
           </div>
 
-          {/* Main scrollable body */}
+          {/* Scrollable conversation / centered hero */}
           <div ref={scrollRef} className="flex-1 overflow-y-auto pr-1 pb-4">
             {messages.length === 0 ? (
               <div className="relative flex min-h-full flex-col items-center justify-center py-6 text-center">
-                {/* Subtle calm monochrome ambient glow (no noisy wallpaper!) */}
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute top-1/2 left-1/2 h-[340px] w-[520px] -translate-x-1/2 -translate-y-1/2 rounded-full opacity-25 blur-3xl"
-                  style={{
-                    background: "radial-gradient(circle, rgba(255,179,0,0.22) 0%, rgba(255,255,255,0.06) 50%, transparent 75%)"
-                  }}
-                />
-
-                <h2 className="relative anim-reveal font-display text-4xl font-extrabold leading-[1.06] tracking-tight sm:text-5xl md:text-[3.4rem]">
+                <h2 className="anim-reveal font-display text-4xl font-extrabold leading-[1.06] tracking-tight sm:text-5xl md:text-[3.75rem]">
+                  <span aria-hidden="true" className="mr-2 inline-block">👋</span>
                   What are you
                   <br />
                   <span className="headline-sheen italic pr-1.5">craving</span> tonight?
                 </h2>
 
-                <p className="relative anim-reveal mt-4 max-w-md text-sm" style={{ color: "var(--ink-muted)", animationDelay: "80ms" }}>
+                <p className="anim-reveal mt-4 max-w-md text-sm" style={{ color: "var(--ink-muted)", animationDelay: "80ms" }}>
                   Ask in English or Hinglish. Genie checks allergens, diet, and IST hours in real time.
                 </p>
 
-                <p className="relative anim-reveal mt-2.5 inline-flex items-center gap-1.5 text-xs font-medium" style={{ color: "var(--ink-muted)", animationDelay: "130ms" }}>
+                <p className="anim-reveal mt-2.5 inline-flex items-center gap-1.5 text-xs font-medium" style={{ color: "var(--ink-muted)", animationDelay: "130ms" }}>
                   <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: "var(--chutney)" }} />
                   Powered by Twiggy MCP
                 </p>
 
-                {/* 3 horizontal pill prompt cards with circular arrow (matches Image 1!) */}
-                <div className="relative anim-reveal mt-8 grid w-full max-w-3xl gap-3 sm:grid-cols-3" style={{ animationDelay: "190ms" }}>
+                {/* 3 horizontal dark glass pill cards matching screenshot */}
+                <div className="anim-reveal mt-8 grid w-full max-w-3xl gap-3 sm:grid-cols-3" style={{ animationDelay: "190ms" }}>
                   {PROMPT_CARDS.map((card) => {
                     const Icon = card.icon;
                     return (
@@ -635,8 +626,7 @@ export default function ChatPage() {
                         key={card.prompt}
                         type="button"
                         onClick={() => void sendTurn(card.prompt)}
-                        className="group flex items-center justify-between gap-2.5 rounded-2xl border px-4 py-3 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-white/25"
-                        style={{ borderColor: "var(--border)", backgroundColor: "rgba(255,255,255,0.025)" }}
+                        className="glass-card group flex items-center justify-between gap-2.5 rounded-full px-4 py-3 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-[rgba(226,179,132,0.42)]"
                       >
                         <div className="flex min-w-0 items-center gap-2.5">
                           <Icon className="h-4 w-4 shrink-0" style={{ color: card.accent }} />
@@ -646,27 +636,26 @@ export default function ChatPage() {
                           </div>
                         </div>
                         <span
-                          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition-transform duration-200 group-hover:translate-x-0.5"
-                          style={{ borderColor: "var(--border)", color: "var(--ink-muted)" }}
+                          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition-transform duration-200 group-hover:translate-x-0.5"
+                          style={{ color: "var(--ink-muted)" }}
                         >
-                          <ArrowRight className="h-3 w-3" />
+                          <ArrowRight className="h-3.5 w-3.5" />
                         </span>
                       </button>
                     );
                   })}
                 </div>
 
-                {/* G2: Your Usual pill strip when user has past orders */}
                 {usuals.length > 0 && (
-                  <div className="relative mt-5 flex flex-wrap items-center justify-center gap-2 text-xs">
+                  <div className="mt-5 flex flex-wrap items-center justify-center gap-2 text-xs">
                     <span style={{ color: "var(--ink-muted)" }}>Your usual:</span>
                     {usuals.map((u) => (
                       <button
                         key={u.dishId}
                         type="button"
                         onClick={() => void handleDirectAdd(u.dishId, u.dishName)}
-                        className="rounded-full border px-3 py-1 font-medium transition-colors hover:border-[var(--chutney)]"
-                        style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
+                        className="glass-panel rounded-full border px-3 py-1 font-medium transition-colors hover:border-[var(--chutney)]"
+                        style={{ borderColor: "var(--border)" }}
                       >
                         {u.dishName} <span className="tabular-nums opacity-70">₹{u.price}</span>
                       </button>
@@ -857,82 +846,81 @@ export default function ChatPage() {
               {error}
             </div>
           )}
-
-          {/* Floating "Try voice mode" pill + Glowing Capsule Composer (matches Image 1!) */}
-          <div className="space-y-2.5 pt-1">
-            {voiceSupported && messages.length === 0 && (
-              <div className="flex justify-center">
-                <button
-                  type="button"
-                  onClick={toggleVoiceInput}
-                  className="inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors hover:border-white/30"
-                  style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
-                >
-                  <AudioLines className="h-3.5 w-3.5" style={{ color: listening ? "var(--chilli)" : "var(--marigold)" }} />
-                  <span>{listening ? "Listening…" : "Try voice mode"}</span>
-                  <span
-                    className="rounded-full px-1.5 py-0.5 text-[10px] font-bold"
-                    style={{ backgroundColor: "color-mix(in srgb, var(--marigold) 18%, transparent)", color: "var(--marigold)" }}
-                  >
-                    Live
-                  </span>
-                </button>
-              </div>
-            )}
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void sendTurn(input);
-              }}
-              className="composer-glow flex items-center gap-2 rounded-full px-3 py-2"
-              style={{ backgroundColor: "rgba(22,22,26,0.9)" }}
-            >
-              <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center" style={{ color: "var(--marigold)" }}>
-                <Sparkles className="h-4 w-4" />
-              </span>
-
-              <input
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                placeholder={listening ? "Listening…" : "Message Genie in English or Hinglish…"}
-                className="flex-1 bg-transparent py-1.5 text-sm outline-none placeholder:text-white/40"
-              />
-
-              {voiceSupported && (
-                <button
-                  type="button"
-                  onClick={toggleVoiceInput}
-                  aria-label={listening ? "Stop voice input" : "Start voice input"}
-                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition-colors"
-                  style={{
-                    borderColor: listening ? "var(--chilli)" : "var(--border)",
-                    color: listening ? "var(--chilli)" : "var(--ink-muted)"
-                  }}
-                >
-                  {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-                </button>
-              )}
-
-              <button
-                type="submit"
-                disabled={busy || !input.trim()}
-                aria-label="Send message"
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-transform duration-150 hover:scale-105 active:scale-95 disabled:opacity-40"
-                style={{ backgroundColor: "var(--ink)", color: "var(--canvas)" }}
-              >
-                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-              </button>
-            </form>
-          </div>
         </section>
 
-        {/* Right: Image 1 Safety Receipt Card */}
+        {/* Right: Warm Glass Safety Receipt Card */}
         <div className="hidden lg:col-span-4 lg:flex lg:items-center">
           <div className="w-full">
             <SafetyReceipt {...receiptProps} />
           </div>
         </div>
+      </div>
+
+      {/* Full-width bottom glowing warm copper capsule composer (matches exact screenshot!) */}
+      <div className="mx-auto w-full max-w-[1160px] space-y-2.5 pt-3">
+        {voiceSupported && messages.length === 0 && (
+          <div className="flex justify-center">
+            <button
+              type="button"
+              onClick={toggleVoiceInput}
+              className="glass-panel inline-flex items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-medium transition-colors hover:border-[rgba(226,179,132,0.4)]"
+              style={{ borderColor: "var(--border)" }}
+            >
+              <AudioLines className="h-3.5 w-3.5" style={{ color: listening ? "var(--chilli)" : "var(--marigold)" }} />
+              <span>{listening ? "Listening…" : "Try voice mode"}</span>
+              <span
+                className="rounded-full px-2 py-0.5 text-[10px] font-bold"
+                style={{ backgroundColor: "rgba(226,179,132,0.18)", color: "var(--marigold)" }}
+              >
+                New
+              </span>
+            </button>
+          </div>
+        )}
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void sendTurn(input);
+          }}
+          className="composer-glow flex items-center gap-3 rounded-full py-2 pr-2 pl-4"
+        >
+          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center" style={{ color: "var(--marigold)" }}>
+            <Sparkles className="h-4.5 w-4.5" />
+          </span>
+
+          <input
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder={listening ? "Listening…" : "Message Genie in English or Hinglish..."}
+            className="flex-1 bg-transparent py-2 text-sm outline-none placeholder:text-white/45"
+          />
+
+          {voiceSupported && (
+            <button
+              type="button"
+              onClick={toggleVoiceInput}
+              aria-label={listening ? "Stop voice input" : "Start voice input"}
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border transition-colors hover:border-white/30"
+              style={{
+                borderColor: listening ? "var(--chilli)" : "rgba(255,255,255,0.14)",
+                backgroundColor: listening ? "rgba(240,108,120,0.15)" : "rgba(255,255,255,0.03)",
+                color: listening ? "var(--chilli)" : "var(--ink-muted)"
+              }}
+            >
+              {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+            </button>
+          )}
+
+          <button
+            type="submit"
+            disabled={busy || !input.trim()}
+            aria-label="Send message"
+            className="copper-send-btn inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-transform duration-150 hover:scale-105 active:scale-95 disabled:opacity-45"
+          >
+            {busy ? <Loader2 className="h-4.5 w-4.5 animate-spin" /> : <Send className="h-4.5 w-4.5" />}
+          </button>
+        </form>
       </div>
 
       {/* Mobile sticky cart bar */}
