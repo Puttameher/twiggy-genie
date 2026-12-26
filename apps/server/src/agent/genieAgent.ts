@@ -25,7 +25,6 @@ export interface AgentTurnInput {
   user: UserProfile;
   messages: ModelMessage[];
   priorGateState: TurnGateState;
-  extraContextBlock?: string;
   signals?: UserTurnSignals;
   maxSteps?: number;
 }
@@ -367,17 +366,13 @@ export async function streamGenieTurn(
     let inputTokens = 0;
     let outputTokens = 0;
 
-    const systemPrompt = input.extraContextBlock
-      ? `${buildGenieSystemPrompt(input.user)}\n\n${input.extraContextBlock}`
-      : buildGenieSystemPrompt(input.user);
-
     for (const candidate of candidates) {
       activeModel = candidate;
       let hitRateLimit = false;
       try {
         const result = streamText({
           model: candidate.model,
-          system: systemPrompt,
+          system: buildGenieSystemPrompt(input.user),
           messages: input.messages,
           tools: streamingTools,
           stopWhen: stepCountIs(input.maxSteps ?? 10)
@@ -483,16 +478,12 @@ export async function runGenieTurn(input: AgentTurnInput): Promise<AgentTurnOutp
     let text = "";
     let inputTokens = 0;
     let outputTokens = 0;
-    const systemPrompt = input.extraContextBlock
-      ? `${buildGenieSystemPrompt(input.user)}\n\n${input.extraContextBlock}`
-      : buildGenieSystemPrompt(input.user);
-
     for (const candidate of candidates) {
       activeModel = candidate;
       try {
         const result = await generateText({
           model: candidate.model,
-          system: systemPrompt,
+          system: buildGenieSystemPrompt(input.user),
           messages: input.messages,
           tools,
           stopWhen: stepCountIs(input.maxSteps ?? 10)

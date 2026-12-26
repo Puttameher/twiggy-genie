@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Brain, Check, Mic, MicOff, Sparkles, Trash2 } from "lucide-react";
+import { Check, Mic, MicOff, Sparkles } from "lucide-react";
 import { apiFetch, ApiError, getStoredToken } from "@/lib/api";
 import type { Diet, UserProfile } from "@/lib/types";
 
@@ -92,16 +92,6 @@ export default function ProfilePage() {
   const [budget, setBudget] = useState(500);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [memories, setMemories] = useState<
-    Array<{
-      id: string;
-      factText: string;
-      category: "preference" | "order_habit" | "avoid";
-      source: "order" | "chat";
-      confidence: number;
-      updatedAt: string;
-    }>
-  >([]);
 
   // Voice mascot assistant state
   const [voiceSupported, setVoiceSupported] = useState(false);
@@ -133,31 +123,7 @@ export default function ProfilePage() {
       .catch((err) => {
         if (err instanceof ApiError && err.status === 401) router.replace("/login");
       });
-
-    apiFetch<{
-      memories: Array<{
-        id: string;
-        factText: string;
-        category: "preference" | "order_habit" | "avoid";
-        source: "order" | "chat";
-        confidence: number;
-        updatedAt: string;
-      }>;
-    }>("/api/memories")
-      .then((res) => setMemories(res.memories ?? []))
-      .catch(() => {
-        // non-fatal
-      });
   }, [router]);
-
-  async function handleDeleteMemory(id: string) {
-    try {
-      await apiFetch(`/api/memories/${id}`, { method: "DELETE" });
-      setMemories((prev) => prev.filter((m) => m.id !== id));
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not delete memory.");
-    }
-  }
 
   function startVoiceProfile() {
     if (listening && recRef.current) {
@@ -429,91 +395,6 @@ export default function ProfilePage() {
           </button>
         </div>
       </form>
-
-      {/* Tier 3: Cross-Session Long-Term Memory (Neon pgvector) */}
-      <section className="glass-card space-y-4 rounded-2xl p-6">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <Brain className="h-4 w-4" style={{ color: "var(--marigold)" }} />
-              <h2 className="font-display text-lg font-semibold">What Genie remembers</h2>
-              <span
-                className="rounded-full border px-2 py-0.5 text-[10px] font-semibold"
-                style={{
-                  borderColor: "rgba(226,179,132,0.28)",
-                  backgroundColor: "rgba(226,179,132,0.08)",
-                  color: "var(--marigold)"
-                }}
-              >
-                pgvector
-              </span>
-            </div>
-            <p className="mt-1 text-xs" style={{ color: "var(--ink-muted)" }}>
-              Soft preference hints derived from your real orders and chats. Safety Kernel always overrides them.
-            </p>
-          </div>
-          <span className="shrink-0 text-xs font-medium tabular-nums" style={{ color: "var(--ink-muted)" }}>
-            {memories.length} stored
-          </span>
-        </div>
-
-        {memories.length === 0 ? (
-          <div
-            className="rounded-xl border border-dashed px-4 py-6 text-center text-xs"
-            style={{ borderColor: "var(--border)", color: "var(--ink-muted)" }}
-          >
-            No long-term memories yet. Tell Genie what you like (e.g. &ldquo;I love spicy biryani&rdquo;) or place an order to build memory automatically.
-          </div>
-        ) : (
-          <ul className="space-y-2">
-            {memories.map((mem) => (
-              <li
-                key={mem.id}
-                className="flex items-center justify-between gap-3 rounded-xl border px-4 py-2.5"
-                style={{ borderColor: "var(--border)", backgroundColor: "var(--canvas)" }}
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{mem.factText}</p>
-                  <div className="mt-1 flex flex-wrap items-center gap-2 text-[10px]">
-                    <span
-                      className="rounded-full px-2 py-0.5 font-semibold capitalize"
-                      style={{
-                        backgroundColor:
-                          mem.category === "avoid"
-                            ? "color-mix(in srgb, var(--chilli) 14%, transparent)"
-                            : mem.category === "order_habit"
-                            ? "color-mix(in srgb, var(--chutney) 14%, transparent)"
-                            : "color-mix(in srgb, var(--marigold) 14%, transparent)",
-                        color:
-                          mem.category === "avoid"
-                            ? "var(--chilli)"
-                            : mem.category === "order_habit"
-                            ? "var(--chutney)"
-                            : "var(--marigold)"
-                      }}
-                    >
-                      {mem.category.replace("_", " ")}
-                    </span>
-                    <span style={{ color: "var(--ink-muted)" }}>from {mem.source}</span>
-                    <span className="tabular-nums" style={{ color: "var(--ink-muted)" }}>
-                      {Math.round(mem.confidence * 100)}% confidence
-                    </span>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void handleDeleteMemory(mem.id)}
-                  aria-label={`Delete memory ${mem.factText}`}
-                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors hover:border-[var(--chilli)] hover:text-[var(--chilli)]"
-                  style={{ borderColor: "var(--border)", color: "var(--ink-muted)" }}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
     </div>
   );
 }

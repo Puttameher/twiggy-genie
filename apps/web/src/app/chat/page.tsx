@@ -15,7 +15,6 @@ import {
   MicOff,
   Plus,
   ReceiptText,
-  RotateCcw,
   Send,
   ShieldBan,
   Sparkles,
@@ -274,11 +273,6 @@ export default function ChatPage() {
   const [error, setError] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [expandedTrace, setExpandedTrace] = useState<Record<string, boolean>>({});
-  const [contextInfo, setContextInfo] = useState({
-    olderTurnsCount: 0,
-    memoriesCount: 0,
-    lastMemoriesUsed: 0
-  });
 
   const [voiceSupported, setVoiceSupported] = useState(false);
   const [ttsSupported, setTtsSupported] = useState(false);
@@ -305,78 +299,6 @@ export default function ChatPage() {
     }
   }
 
-  async function loadSession() {
-    try {
-      const s = await apiFetch<{
-        id: string | null;
-        summary?: { olderTurnsCount?: number };
-        messages: Array<{
-          id: string;
-          role: "user" | "assistant";
-          content: string;
-          toolTrace?: ToolTraceEntry[];
-          modelId?: string | null;
-          latencyMs?: number | null;
-        }>;
-        memories?: Array<{ id: string }>;
-      }>("/api/chat/session");
-
-      if (Array.isArray(s.messages) && s.messages.length > 0) {
-        setMessages(
-          s.messages
-            .filter((m) => m.content && m.content.trim().length > 0)
-            .map((m) => {
-              const trace = Array.isArray(m.toolTrace) ? m.toolTrace : [];
-              return {
-                id: m.id,
-                role: m.role,
-                content: m.content,
-                toolTrace: trace,
-                inlineDishes: m.role === "assistant" ? extractInlineDishes(trace) : undefined,
-                inlineRestaurants: m.role === "assistant" ? extractInlineRestaurants(trace) : undefined,
-                meta:
-                  m.modelId && typeof m.latencyMs === "number"
-                    ? `${m.modelId} · ${(m.latencyMs / 1000).toFixed(1)}s`
-                    : undefined
-              };
-            })
-        );
-      }
-
-      setContextInfo({
-        olderTurnsCount: s.summary?.olderTurnsCount ?? 0,
-        memoriesCount: Array.isArray(s.memories) ? s.memories.length : 0,
-        lastMemoriesUsed: 0
-      });
-    } catch {
-      // non-fatal if offline or server older
-    }
-  }
-
-  async function handleResetChat() {
-    if (busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await apiFetch("/api/chat/reset", { method: "POST" });
-      setMessages([]);
-      setGateState({
-        pendingConfirmationId: null,
-        sawOverBudgetWarning: false,
-        sawHighValueWarning: false
-      });
-      setContextInfo((prev) => ({
-        ...prev,
-        olderTurnsCount: 0,
-        lastMemoriesUsed: 0
-      }));
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not start a new chat.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   useEffect(() => {
     if (!getStoredToken()) {
       router.replace("/login");
@@ -391,7 +313,6 @@ export default function ChatPage() {
     setGreeting(getIstGreeting());
     void refreshCart();
     void loadUsuals();
-    void loadSession();
   }, [router]);
 
   // G3: SSE live order tracking
@@ -580,13 +501,6 @@ export default function ChatPage() {
           } else if (eventName === "done") {
             setGateState(payload.gateState);
             setCart(payload.cart);
-            if (payload.contextMeta) {
-              setContextInfo((prev) => ({
-                olderTurnsCount: payload.contextMeta.summary?.olderTurnsCount ?? prev.olderTurnsCount,
-                memoriesCount: Math.max(prev.memoriesCount, payload.contextMeta.memoriesUsed ?? 0),
-                lastMemoriesUsed: payload.contextMeta.memoriesUsed ?? 0
-              }));
-            }
             setMessages((prev) =>
               prev.map((m) => {
                 if (m.id !== assistantId) return m;
@@ -798,56 +712,26 @@ export default function ChatPage() {
                   <h1 className="font-display text-[15px] font-bold leading-none">Genie</h1>
                   <span className="h-2 w-2 rounded-full" style={{ backgroundColor: "var(--chutney)" }} />
                 </div>
-                <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]" style={{ color: "var(--ink-muted)" }}>
-                  <span>Connected to 10 live MCP tools</span>
-                  <span className="opacity-40">·</span>
-                  <span
-                    className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium"
-                    style={{
-                      borderColor: "rgba(226,179,132,0.22)",
-                      backgroundColor: "rgba(226,179,132,0.06)",
-                      color: "var(--marigold)"
-                    }}
-                    title="3-Tier Context: Hot 6 msgs · Rolling Summary · Neon pgvector Memory"
-                  >
-                    T1·T2·T3
-                    {contextInfo.memoriesCount > 0 ? ` · ${contextInfo.memoriesCount} mem` : ""}
-                    {contextInfo.olderTurnsCount > 0 ? ` · ${contextInfo.olderTurnsCount} summed` : ""}
-                  </span>
+                <p className="mt-1 text-[11px]" style={{ color: "var(--ink-muted)" }}>
+                  Connected to 10 live MCP tools
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
-              {messages.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => void handleResetChat()}
-                  disabled={busy}
-                  title="New chat (keeps pgvector long-term memories)"
-                  className="glass-panel inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-[11px] font-medium transition-colors hover:border-white/30 disabled:opacity-45"
-                  style={{ borderColor: "var(--border)", color: "var(--ink-muted)" }}
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">New chat</span>
-                </button>
-              )}
-
-              {ttsSupported && (
-                <button
-                  type="button"
-                  onClick={() => setSpeakReplies((v) => !v)}
-                  title={speakReplies ? "Mute voice replies" : "Read replies aloud"}
-                  className="glass-panel inline-flex h-9 w-9 items-center justify-center rounded-xl border transition-colors hover:border-white/30"
-                  style={{
-                    borderColor: speakReplies ? "var(--chutney)" : "var(--border)",
-                    color: speakReplies ? "var(--chutney)" : "var(--ink-muted)"
-                  }}
-                >
-                  {speakReplies ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
-                </button>
-              )}
-            </div>
+            {ttsSupported && (
+              <button
+                type="button"
+                onClick={() => setSpeakReplies((v) => !v)}
+                title={speakReplies ? "Mute voice replies" : "Read replies aloud"}
+                className="glass-panel inline-flex h-9 w-9 items-center justify-center rounded-xl border transition-colors hover:border-white/30"
+                style={{
+                  borderColor: speakReplies ? "var(--chutney)" : "var(--border)",
+                  color: speakReplies ? "var(--chutney)" : "var(--ink-muted)"
+                }}
+              >
+                {speakReplies ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+              </button>
+            )}
           </div>
 
           {/* Scrollable conversation / vertically centered hero */}
