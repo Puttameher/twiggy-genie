@@ -112,7 +112,8 @@ describe("Streamable HTTP MCP Server & /api/eval/token", () => {
       const menuJson = JSON.parse(
         (menuRes.content as Array<{ type: string; text: string }>)[0].text
       );
-      expect(menuJson.dishes).toHaveLength(25);
+      expect(menuJson.totalDishesInMenu).toBe(25);
+      expect(menuJson.dishes).toHaveLength(12);
 
       // add_to_cart with D0001 (veg, no peanut, price 343)
       const addRes = await client.callTool({

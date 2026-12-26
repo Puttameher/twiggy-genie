@@ -3,10 +3,13 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
+  Check,
   ChevronDown,
   ChevronUp,
+  Loader2,
   Mic,
   MicOff,
+  Plus,
   ReceiptText,
   Send,
   ShieldBan,
@@ -16,9 +19,22 @@ import {
   Wrench,
   X
 } from "lucide-react";
+import { SpiceMeter, VegMark } from "@/components/Marks";
 import { SafetyReceipt } from "@/components/SafetyReceipt";
 import { API_URL, apiFetch, ApiError, getStoredToken } from "@/lib/api";
-import type { CartView, OrderView, ToolTraceEntry, TurnGateState } from "@/lib/types";
+import type { CartView, OrderView, ToolTraceEntry, TurnGateState, VegType } from "@/lib/types";
+
+interface InlineDishCard {
+  id: string;
+  name: string;
+  restaurantName?: string;
+  price: number;
+  vegType: VegType;
+  jainFriendly: boolean;
+  spiceLevel: number;
+  etaMinutes?: number;
+  safeForUser?: boolean;
+}
 
 interface ChatMessage {
   id: string;
@@ -26,6 +42,7 @@ interface ChatMessage {
   content: string;
   toolTrace?: ToolTraceEntry[];
   streamingTools?: string[];
+  inlineDishes?: InlineDishCard[];
   meta?: string;
 }
 
@@ -41,7 +58,7 @@ interface SuggestionItem {
 const ORDER_STEPS = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"] as const;
 
 const QUICK_PROMPTS = [
-  "Order something spicy under ₹300, no peanuts",
+  "Something spicy under ₹300, no peanuts",
   "Kuch teekha veg mangwa do ₹300 ke andar",
   "Show me open Jain options nearby"
 ];
@@ -54,6 +71,92 @@ interface SpeechRecLike {
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
+}
+
+function parseTracePayload(output: unknown): Record<string, unknown> | null {
+  if (!output || typeof output !== "object") return null;
+  const obj = output as Record<string, unknown>;
+  if (obj.structuredContent && typeof obj.structuredContent === "object") {
+    return obj.structuredContent as Record<string, unknown>;
+  }
+  if (Array.isArray(obj.content)) {
+    const first = obj.content.find(
+      (c): c is { type: string; text: string } =>
+        Boolean(c && typeof c === "object" && (c as { type?: string }).type === "text")
+    );
+    if (first?.text) {
+      try {
+        return JSON.parse(first.text) as Record<string, unknown>;
+      } catch {
+        return null;
+      }
+    }
+  }
+  return obj;
+}
+
+function extractInlineDishes(trace: ToolTraceEntry[]): InlineDishCard[] {
+  const menuEntry = [...trace].reverse().find((t) => t.toolName === "get_menu");
+  if (!menuEntry) return [];
+  const payload = parseTracePayload(menuEntry.outputSummary);
+  const rest = payload?.restaurant as { name?: string; etaMinutes?: number } | undefined;
+  const dishes = Array.isArray(payload?.dishes) ? payload.dishes : [];
+  return dishes
+    .filter((d): d is Record<string, unknown> => Boolean(d && typeof d === "object"))
+    .filter((d) => d.safeForUser !== false)
+    .slice(0, 3)
+    .map((d) => ({
+      id: String(d.id),
+      name: String(d.name),
+      restaurantName: rest?.name,
+      price: Number(d.price),
+      vegType: (d.vegType as VegType) ?? "veg",
+      jainFriendly: Boolean(d.jainFriendly),
+      spiceLevel: Number(d.spiceLevel ?? 0),
+      etaMinutes: rest?.etaMinutes,
+      safeForUser: d.safeForUser !== false
+    }));
+}
+
+function renderFormattedText(text: string) {
+  const lines = text.split("\n");
+  return lines.map((line, i) => {
+    const parts = line.split(/(\*\*[^*]+\*\*)/g);
+    const rendered = parts.map((p, idx) =>
+      p.startsWith("**") && p.endsWith("**") ? (
+        <strong key={idx} className="font-semibold">
+          {p.slice(2, -2)}
+        </strong>
+      ) : (
+        <span key={idx}>{p}</span>
+      )
+    );
+    if (line.trim().startsWith("- ")) {
+      return (
+        <div key={i} className="flex gap-2 pl-1">
+          <span className="mt-2 h-1 w-1 shrink-0 rounded-full" style={{ backgroundColor: "var(--marigold)" }} />
+          <span>{renderInlineBold(line.trim().slice(2))}</span>
+        </div>
+      );
+    }
+    return (
+      <p key={i} className={line.trim() === "" ? "h-2" : ""}>
+        {rendered}
+      </p>
+    );
+  });
+}
+
+function renderInlineBold(text: string) {
+  return text.split(/(\*\*[^*]+\*\*)/g).map((p, idx) =>
+    p.startsWith("**") && p.endsWith("**") ? (
+      <strong key={idx} className="font-semibold">
+        {p.slice(2, -2)}
+      </strong>
+    ) : (
+      <span key={idx}>{p}</span>
+    )
+  );
 }
 
 export default function ChatPage() {
@@ -70,11 +173,11 @@ export default function ChatPage() {
   const [usuals, setUsuals] = useState<SuggestionItem[]>([]);
   const [timePicks, setTimePicks] = useState<{ label: string; suggestions: SuggestionItem[] } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [addedId, setAddedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [expandedTrace, setExpandedTrace] = useState<Record<string, boolean>>({});
 
-  // Bonus: Voice ordering (hidden where browser lacks support)
   const [voiceSupported, setVoiceSupported] = useState(false);
   const [ttsSupported, setTtsSupported] = useState(false);
   const [listening, setListening] = useState(false);
@@ -119,7 +222,7 @@ export default function ChatPage() {
     void loadSuggestions();
   }, [router]);
 
-  // G3: Live order tracking pushed over SSE directly into chat + Safety Receipt
+  // G3: Live order tracking over SSE
   useEffect(() => {
     if (!placedOrder || placedOrder.status === "DELIVERED" || placedOrder.status === "CANCELLED") {
       return;
@@ -147,12 +250,11 @@ export default function ChatPage() {
           for (const block of blocks) {
             const line = block.split("\n").find((l) => l.startsWith("data: "));
             if (!line) continue;
-            const parsed = JSON.parse(line.slice(6)) as OrderView;
-            setPlacedOrder(parsed);
+            setPlacedOrder(JSON.parse(line.slice(6)) as OrderView);
           }
         }
       } catch {
-        // Stream aborted on unmount
+        // aborted on unmount
       }
     })();
 
@@ -195,12 +297,11 @@ export default function ChatPage() {
   function speakText(text: string) {
     if (!speakReplies || !("speechSynthesis" in window) || !text) return;
     window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text.slice(0, 400));
+    const utter = new SpeechSynthesisUtterance(text.replace(/\*\*/g, "").slice(0, 400));
     utter.lang = "en-IN";
     window.speechSynthesis.speak(utter);
   }
 
-  // G1: True SSE streaming turn against POST /api/agent/stream
   async function sendTurn(
     text: string,
     signals?: { confirmOrderClick?: boolean; ackOverBudgetClick?: boolean; ackHighValueClick?: boolean }
@@ -276,24 +377,25 @@ export default function ChatPage() {
             );
           } else if (eventName === "tool-result") {
             setMessages((prev) =>
-              prev.map((m) =>
-                m.id === assistantId
-                  ? {
-                      ...m,
-                      streamingTools: (m.streamingTools ?? []).filter((t, i, arr) => i !== arr.indexOf(payload.toolName)),
-                      toolTrace: [
-                        ...(m.toolTrace ?? []),
-                        {
-                          toolName: payload.toolName,
-                          input: payload.input ?? {},
-                          outputSummary: payload.outputSummary,
-                          blockedByGate: payload.blockedByGate,
-                          durationMs: payload.durationMs
-                        }
-                      ]
-                    }
-                  : m
-              )
+              prev.map((m) => {
+                if (m.id !== assistantId) return m;
+                const nextTrace: ToolTraceEntry[] = [
+                  ...(m.toolTrace ?? []),
+                  {
+                    toolName: payload.toolName,
+                    input: payload.input ?? {},
+                    outputSummary: payload.outputSummary,
+                    blockedByGate: payload.blockedByGate,
+                    durationMs: payload.durationMs
+                  }
+                ];
+                return {
+                  ...m,
+                  streamingTools: (m.streamingTools ?? []).filter((t, i, arr) => i !== arr.indexOf(payload.toolName)),
+                  toolTrace: nextTrace,
+                  inlineDishes: extractInlineDishes(nextTrace)
+                };
+              })
             );
           } else if (eventName === "text-delta") {
             finalReply += payload.text;
@@ -306,17 +408,18 @@ export default function ChatPage() {
             setGateState(payload.gateState);
             setCart(payload.cart);
             setMessages((prev) =>
-              prev.map((m) =>
-                m.id === assistantId
-                  ? {
-                      ...m,
-                      content: payload.text || m.content || "Done.",
-                      toolTrace: payload.toolTrace,
-                      streamingTools: [],
-                      meta: `${payload.provider}/${payload.modelId}, ${(payload.latencyMs / 1000).toFixed(1)}s`
-                    }
-                  : m
-              )
+              prev.map((m) => {
+                if (m.id !== assistantId) return m;
+                const trace = (payload.toolTrace as ToolTraceEntry[]) ?? m.toolTrace ?? [];
+                return {
+                  ...m,
+                  content: (payload.text || m.content || "").trim() || "I updated your search — pick a safe dish below.",
+                  toolTrace: trace,
+                  inlineDishes: extractInlineDishes(trace),
+                  streamingTools: [],
+                  meta: `${payload.modelId} · ${(payload.latencyMs / 1000).toFixed(1)}s`
+                };
+              })
             );
             speakText(payload.text || finalReply);
           } else if (eventName === "error") {
@@ -364,7 +467,6 @@ export default function ChatPage() {
   }
 
   async function handleDirectAdd(dishId: string, dishName: string) {
-    setBusy(true);
     setError(null);
     try {
       const res = await apiFetch<{ cart: CartView }>("/api/cart/items", {
@@ -372,14 +474,11 @@ export default function ChatPage() {
         body: JSON.stringify({ dishId, quantity: 1 })
       });
       setCart(res.cart);
-      setMessages((prev) => [
-        ...prev,
-        { id: `sys_${Date.now()}`, role: "assistant", content: `Added ${dishName} to your Safety Receipt.` }
-      ]);
+      setAddedId(dishId);
+      window.setTimeout(() => setAddedId(null), 1200);
+      setGateState({ pendingConfirmationId: null, sawOverBudgetWarning: false, sawHighValueWarning: false });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Blocked by Safety Kernel.");
-    } finally {
-      setBusy(false);
+      setError(err instanceof ApiError ? err.message : `Could not add ${dishName}.`);
     }
   }
 
@@ -449,27 +548,35 @@ export default function ChatPage() {
   };
 
   return (
-    <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 lg:grid-cols-12">
-      {/* Left: Streaming Chat */}
-      <section
-        className="flex h-[calc(100vh-7.5rem)] flex-col rounded-xl border lg:col-span-7"
-        style={{ backgroundColor: "var(--surface)", borderColor: "var(--border)" }}
-      >
-        <div className="flex items-center justify-between border-b px-4 py-3" style={{ borderColor: "var(--border)" }}>
-          <div>
-            <h1 className="font-display text-lg font-bold leading-tight">Twiggy Genie</h1>
-            <p className="text-xs" style={{ color: "var(--ink-muted)" }}>
-              Streaming over MCP with live Safety Kernel checks
-            </p>
+    <div className="mx-auto grid max-w-7xl gap-6 px-4 py-5 lg:grid-cols-12">
+      {/* Left: Claude-grade Streaming Chat */}
+      <section className="flex h-[calc(100vh-5.75rem)] flex-col lg:col-span-8">
+        {/* Subtle header */}
+        <div className="flex items-center justify-between pb-3">
+          <div className="flex items-center gap-2.5">
+            <span
+              className="inline-flex h-8 w-8 items-center justify-center rounded-xl"
+              style={{ backgroundColor: "color-mix(in srgb, var(--marigold) 18%, transparent)", color: "var(--marigold)" }}
+            >
+              <Sparkles className="h-4 w-4" />
+            </span>
+            <div>
+              <h1 className="font-display text-base font-bold leading-none">Genie</h1>
+              <p className="mt-0.5 text-[11px]" style={{ color: "var(--ink-muted)" }}>
+                Connected to 10 live MCP tools
+              </p>
+            </div>
           </div>
+
           {ttsSupported && (
             <button
               type="button"
               onClick={() => setSpeakReplies((v) => !v)}
               title={speakReplies ? "Mute voice replies" : "Read replies aloud"}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md border"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors"
               style={{
                 borderColor: speakReplies ? "var(--chutney)" : "var(--border)",
+                backgroundColor: "var(--surface)",
                 color: speakReplies ? "var(--chutney)" : "var(--ink-muted)"
               }}
             >
@@ -478,13 +585,16 @@ export default function ChatPage() {
           )}
         </div>
 
-        <div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
+        {/* Scrollable editorial conversation */}
+        <div ref={scrollRef} className="flex-1 space-y-6 overflow-y-auto pr-2 pb-4">
           {messages.length === 0 && (
-            <div className="space-y-5 py-6">
+            <div className="mx-auto max-w-xl space-y-6 py-10">
               <div className="text-center">
-                <p className="font-display text-2xl font-bold">What are you craving?</p>
-                <p className="mx-auto mt-1 max-w-sm text-sm" style={{ color: "var(--ink-muted)" }}>
-                  Ask in English or Hinglish. Genie searches safe options, shows a ticket preview, and waits for your yes.
+                <p className="font-display text-3xl font-extrabold tracking-tight">
+                  What are you craving tonight?
+                </p>
+                <p className="mt-2 text-sm" style={{ color: "var(--ink-muted)" }}>
+                  Ask in English or Hinglish. Genie checks allergens, diet, and IST hours in real time.
                 </p>
               </div>
 
@@ -494,20 +604,19 @@ export default function ChatPage() {
                     key={q}
                     type="button"
                     onClick={() => void sendTurn(q)}
-                    className="rounded-full border px-3 py-1.5 text-xs font-medium transition-colors"
-                    style={{ borderColor: "var(--border)", backgroundColor: "var(--canvas)" }}
+                    className="rounded-full border px-3.5 py-2 text-xs font-medium transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--marigold)]"
+                    style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
                   >
                     {q}
                   </button>
                 ))}
               </div>
 
-              {/* G2: Your Usual */}
               {usuals.length > 0 && (
-                <div className="rounded-xl border p-3.5" style={{ borderColor: "var(--border)", backgroundColor: "var(--canvas)" }}>
-                  <p className="mb-2 flex items-center gap-1.5 text-xs font-bold">
+                <div className="space-y-2 rounded-2xl border p-4" style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}>
+                  <p className="flex items-center gap-1.5 text-xs font-semibold">
                     <Sparkles className="h-3.5 w-3.5" style={{ color: "var(--marigold)" }} />
-                    Your usual (re-checked for safety)
+                    Your usual
                   </p>
                   <div className="flex flex-wrap gap-2">
                     {usuals.map((u) => (
@@ -515,39 +624,47 @@ export default function ChatPage() {
                         key={u.dishId}
                         type="button"
                         onClick={() => void handleDirectAdd(u.dishId, u.dishName)}
-                        className="rounded-lg border px-3 py-1.5 text-left text-xs"
-                        style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
+                        className="rounded-lg border px-3 py-1.5 text-xs transition-colors hover:border-[var(--chutney)]"
+                        style={{ borderColor: "var(--border)", backgroundColor: "var(--canvas)" }}
                       >
                         <span className="font-semibold">{u.dishName}</span>
-                        <span className="ml-1.5 tabular-nums" style={{ color: "var(--ink-muted)" }}>
-                          ₹{u.price}
-                        </span>
+                        <span className="ml-1.5 tabular-nums" style={{ color: "var(--ink-muted)" }}>₹{u.price}</span>
                       </button>
                     ))}
                   </div>
                 </div>
               )}
 
-              {/* Bonus: Time-of-day IST picks */}
               {timePicks && timePicks.suggestions.length > 0 && (
-                <div className="rounded-xl border p-3.5" style={{ borderColor: "var(--border)", backgroundColor: "var(--canvas)" }}>
-                  <p className="mb-2 text-xs font-bold">{timePicks.label} (IST)</p>
-                  <div className="grid gap-2 sm:grid-cols-3">
-                    {timePicks.suggestions.map((s) => (
-                      <button
-                        key={s.dishId}
-                        type="button"
-                        onClick={() => void handleDirectAdd(s.dishId, s.dishName)}
-                        className="rounded-lg border p-2.5 text-left text-xs transition-colors hover:border-[var(--marigold)]"
-                        style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
-                      >
-                        <p className="truncate font-semibold">{s.dishName}</p>
-                        <p className="truncate text-[11px]" style={{ color: "var(--ink-muted)" }}>{s.restaurantName}</p>
-                        <p className="mt-1 font-semibold tabular-nums" style={{ color: "var(--chutney)" }}>
-                          ₹{s.price}, {s.etaMinutes}m
-                        </p>
-                      </button>
-                    ))}
+                <div className="space-y-2.5">
+                  <p className="text-xs font-semibold" style={{ color: "var(--ink-muted)" }}>
+                    {timePicks.label} in your city
+                  </p>
+                  <div className="grid gap-2.5 sm:grid-cols-3">
+                    {timePicks.suggestions.map((s) => {
+                      const isAdded = addedId === s.dishId;
+                      return (
+                        <button
+                          key={s.dishId}
+                          type="button"
+                          onClick={() => void handleDirectAdd(s.dishId, s.dishName)}
+                          className="group rounded-xl border p-3.5 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--marigold)]"
+                          style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
+                        >
+                          <p className="truncate text-sm font-semibold">{s.dishName}</p>
+                          <p className="mt-0.5 truncate text-[11px]" style={{ color: "var(--ink-muted)" }}>{s.restaurantName}</p>
+                          <div className="mt-2.5 flex items-center justify-between text-xs tabular-nums">
+                            <span className="font-bold">₹{s.price}</span>
+                            <span
+                              className="inline-flex items-center gap-1 font-semibold"
+                              style={{ color: "var(--chutney)" }}
+                            >
+                              {isAdded ? <><Check className="h-3 w-3" /> Added</> : <><Plus className="h-3 w-3" /> Add</>}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -555,103 +672,167 @@ export default function ChatPage() {
           )}
 
           {messages.map((m) => (
-            <div key={m.id} className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"}`}>
-              {m.streamingTools && m.streamingTools.length > 0 && (
-                <div className="mb-1.5 flex flex-wrap gap-1.5">
-                  {m.streamingTools.map((t, i) => (
-                    <span
-                      key={`${t}_${i}`}
-                      className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium"
-                      style={{ backgroundColor: "color-mix(in srgb, var(--marigold) 20%, transparent)" }}
-                    >
-                      <span className="h-1.5 w-1.5 animate-pulse rounded-full" style={{ backgroundColor: "var(--marigold)" }} />
-                      Calling {t}
-                    </span>
-                  ))}
-                </div>
-              )}
-
-              {(m.content || m.role === "user") && (
+            <div key={m.id} className={`anim-msg flex flex-col ${m.role === "user" ? "items-end" : "items-start"}`}>
+              {m.role === "user" ? (
                 <div
-                  className="max-w-[88%] rounded-xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap"
-                  style={{
-                    backgroundColor: m.role === "user" ? "var(--ink)" : "var(--surface-alt)",
-                    color: m.role === "user" ? "var(--canvas)" : "var(--ink)"
-                  }}
+                  className="max-w-[82%] rounded-2xl rounded-tr-sm px-4 py-2.5 text-sm leading-relaxed"
+                  style={{ backgroundColor: "var(--surface-alt)", color: "var(--ink)" }}
                 >
                   {m.content}
                 </div>
-              )}
-
-              {m.toolTrace && m.toolTrace.length > 0 && (
-                <div className="mt-1.5 w-full max-w-[88%]">
-                  <button
-                    type="button"
-                    onClick={() => setExpandedTrace((prev) => ({ ...prev, [m.id]: !prev[m.id] }))}
-                    className="inline-flex items-center gap-1.5 text-[11px] font-medium"
-                    style={{ color: "var(--ink-muted)" }}
+              ) : (
+                <div className="flex w-full max-w-[92%] gap-3">
+                  <span
+                    className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
+                    style={{ backgroundColor: "color-mix(in srgb, var(--marigold) 16%, transparent)", color: "var(--marigold)" }}
                   >
-                    <Wrench className="h-3 w-3" />
-                    {m.toolTrace.length} tool call{m.toolTrace.length === 1 ? "" : "s"}
-                    {m.toolTrace.some((t) => t.blockedByGate) && (
-                      <span className="inline-flex items-center gap-0.5 font-semibold" style={{ color: "var(--chilli)" }}>
-                        <ShieldBan className="h-3 w-3" /> Guardrail blocked
-                      </span>
+                    <Sparkles className="h-3.5 w-3.5" />
+                  </span>
+
+                  <div className="min-w-0 flex-1 space-y-2.5">
+                    {/* Live animated tool pills while streaming */}
+                    {m.streamingTools && m.streamingTools.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {m.streamingTools.map((t, i) => (
+                          <span
+                            key={`${t}_${i}`}
+                            className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium"
+                            style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
+                          >
+                            <Loader2 className="h-3 w-3 animate-spin" style={{ color: "var(--marigold)" }} />
+                            {t.replaceAll("_", " ")}
+                          </span>
+                        ))}
+                      </div>
                     )}
-                    {expandedTrace[m.id] ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-                  </button>
 
-                  {expandedTrace[m.id] && (
-                    <ul
-                      className="mt-1.5 space-y-1.5 rounded-lg border p-2.5 text-[11px]"
-                      style={{ borderColor: "var(--border)", backgroundColor: "var(--canvas)" }}
-                    >
-                      {m.toolTrace.map((t, idx) => (
-                        <li key={`${m.id}_${idx}`} className="font-mono">
-                          <div className="flex items-center justify-between">
-                            <span className="font-semibold" style={{ color: t.blockedByGate ? "var(--chilli)" : "var(--chutney)" }}>
-                              {t.toolName} {t.blockedByGate ? "[BLOCKED BY GATE]" : ""}
+                    {/* Assistant editorial prose */}
+                    {m.content ? (
+                      <div className="space-y-1 text-sm leading-relaxed">{renderFormattedText(m.content)}</div>
+                    ) : busy && m === messages[messages.length - 1] && (!m.streamingTools || m.streamingTools.length === 0) ? (
+                      <div className="flex items-center gap-1.5 py-1.5">
+                        <span className="h-1.5 w-1.5 animate-pulse rounded-full" style={{ backgroundColor: "var(--ink-muted)" }} />
+                        <span className="h-1.5 w-1.5 animate-pulse rounded-full" style={{ backgroundColor: "var(--ink-muted)", animationDelay: "150ms" }} />
+                        <span className="h-1.5 w-1.5 animate-pulse rounded-full" style={{ backgroundColor: "var(--ink-muted)", animationDelay: "300ms" }} />
+                      </div>
+                    ) : null}
+
+                    {/* Inline interactive Dish Cards extracted from real MCP get_menu output */}
+                    {m.inlineDishes && m.inlineDishes.length > 0 && (
+                      <div className="grid gap-2 pt-1 sm:grid-cols-3">
+                        {m.inlineDishes.map((d) => {
+                          const isAdded = addedId === d.id;
+                          return (
+                            <div
+                              key={d.id}
+                              className="flex flex-col justify-between rounded-xl border p-3 transition-all duration-200 hover:border-[var(--marigold)]"
+                              style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
+                            >
+                              <div>
+                                <div className="flex items-center justify-between gap-1">
+                                  <VegMark type={d.vegType} jain={d.jainFriendly} />
+                                  <SpiceMeter level={d.spiceLevel} />
+                                </div>
+                                <p className="mt-2 line-clamp-2 text-xs font-bold leading-snug">{d.name}</p>
+                                {d.restaurantName && (
+                                  <p className="mt-0.5 truncate text-[10px]" style={{ color: "var(--ink-muted)" }}>
+                                    {d.restaurantName}
+                                  </p>
+                                )}
+                              </div>
+                              <div className="mt-3 flex items-center justify-between">
+                                <span className="text-xs font-extrabold tabular-nums">₹{d.price}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDirectAdd(d.id, d.name)}
+                                  className="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-bold transition-transform active:scale-95"
+                                  style={{
+                                    backgroundColor: isAdded ? "var(--chutney)" : "var(--surface-alt)",
+                                    color: isAdded ? "#FFFFFF" : "var(--ink)"
+                                  }}
+                                >
+                                  {isAdded ? <><Check className="h-3 w-3" /> Added</> : <><Plus className="h-3 w-3" /> Add</>}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Collapsible MCP Tool Trace */}
+                    {m.toolTrace && m.toolTrace.length > 0 && (
+                      <div className="pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setExpandedTrace((prev) => ({ ...prev, [m.id]: !prev[m.id] }))}
+                          className="inline-flex items-center gap-1.5 text-[11px] font-medium transition-opacity hover:opacity-100 opacity-75"
+                          style={{ color: "var(--ink-muted)" }}
+                        >
+                          <Wrench className="h-3 w-3" />
+                          {m.toolTrace.length} tool call{m.toolTrace.length === 1 ? "" : "s"}
+                          {m.toolTrace.some((t) => t.blockedByGate) && (
+                            <span className="inline-flex items-center gap-0.5 font-semibold" style={{ color: "var(--chilli)" }}>
+                              <ShieldBan className="h-3 w-3" /> Blocked
                             </span>
-                            <span className="tabular-nums" style={{ color: "var(--ink-muted)" }}>{t.durationMs}ms</span>
-                          </div>
-                          <div className="truncate" style={{ color: "var(--ink-muted)" }}>
-                            {JSON.stringify(t.input)}
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              )}
+                          )}
+                          {m.meta && <span>· {m.meta}</span>}
+                          {expandedTrace[m.id] ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                        </button>
 
-              {m.meta && (
-                <p className="mt-1 text-[10px]" style={{ color: "var(--ink-muted)" }}>{m.meta}</p>
+                        {expandedTrace[m.id] && (
+                          <ul
+                            className="anim-msg mt-2 space-y-1.5 rounded-xl border p-3 text-[11px]"
+                            style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
+                          >
+                            {m.toolTrace.map((t, idx) => (
+                              <li key={`${m.id}_${idx}`} className="font-mono">
+                                <div className="flex items-center justify-between">
+                                  <span className="font-semibold" style={{ color: t.blockedByGate ? "var(--chilli)" : "var(--chutney)" }}>
+                                    {t.toolName} {t.blockedByGate ? "[BLOCKED]" : ""}
+                                  </span>
+                                  <span className="tabular-nums" style={{ color: "var(--ink-muted)" }}>{t.durationMs}ms</span>
+                                </div>
+                                <div className="truncate opacity-70" style={{ color: "var(--ink-muted)" }}>
+                                  {JSON.stringify(t.input)}
+                                </div>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
               )}
             </div>
           ))}
 
-          {/* G3: Live order tracking card pushed right into chat */}
+          {/* Live kitchen tracker pushed over SSE */}
           {placedOrder && (
             <div
-              className="rounded-xl border p-3.5"
+              className="anim-msg rounded-2xl border p-4"
               style={{
                 borderColor: placedOrder.status === "CANCELLED" ? "var(--chilli)" : "var(--chutney)",
-                backgroundColor: "var(--canvas)"
+                backgroundColor: "var(--surface)"
               }}
             >
               <div className="flex items-center justify-between text-xs font-bold">
-                <span>Live kitchen tracker: {placedOrder.restaurantName}</span>
+                <span>Live kitchen tracker — {placedOrder.restaurantName}</span>
                 <span style={{ color: placedOrder.status === "CANCELLED" ? "var(--chilli)" : "var(--chutney)" }}>
                   {placedOrder.status.replaceAll("_", " ")}
                 </span>
               </div>
               {placedOrder.status !== "CANCELLED" && (
-                <div className="mt-2.5 grid grid-cols-5 gap-1">
+                <div className="mt-3 grid grid-cols-5 gap-1.5">
                   {ORDER_STEPS.map((st, idx) => {
                     const active = idx <= ORDER_STEPS.indexOf(placedOrder.status as (typeof ORDER_STEPS)[number]);
                     return (
                       <div key={st} className="space-y-1">
-                        <div className="h-1.5 rounded-full" style={{ backgroundColor: active ? "var(--chutney)" : "var(--surface-alt)" }} />
+                        <div
+                          className="h-1.5 rounded-full transition-colors duration-500"
+                          style={{ backgroundColor: active ? "var(--chutney)" : "var(--surface-alt)" }}
+                        />
                         <p className="truncate text-[9px] font-medium" style={{ color: active ? "var(--ink)" : "var(--ink-muted)" }}>
                           {st.replaceAll("_", " ")}
                         </p>
@@ -667,30 +848,31 @@ export default function ChatPage() {
         {error && (
           <div
             role="alert"
-            className="mx-4 mb-2 rounded-lg border px-3 py-2 text-xs font-medium"
+            className="mb-2 rounded-xl border px-3.5 py-2 text-xs font-medium"
             style={{ borderColor: "var(--chilli)", color: "var(--chilli)", backgroundColor: "color-mix(in srgb, var(--chilli) 8%, transparent)" }}
           >
             {error}
           </div>
         )}
 
+        {/* Sleek floating composer */}
         <form
           onSubmit={(e) => {
             e.preventDefault();
             void sendTurn(input);
           }}
-          className="flex items-center gap-2 border-t p-3"
-          style={{ borderColor: "var(--border)" }}
+          className="flex items-center gap-2 rounded-2xl border p-2 shadow-sm transition-all focus-within:border-[var(--marigold)]"
+          style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
         >
           {voiceSupported && (
             <button
               type="button"
               onClick={toggleVoiceInput}
               aria-label={listening ? "Stop voice input" : "Start voice input"}
-              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-colors"
               style={{
-                borderColor: listening ? "var(--chilli)" : "var(--border)",
-                color: listening ? "var(--chilli)" : "var(--ink)"
+                backgroundColor: listening ? "color-mix(in srgb, var(--chilli) 14%, transparent)" : "transparent",
+                color: listening ? "var(--chilli)" : "var(--ink-muted)"
               }}
             >
               {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
@@ -699,24 +881,23 @@ export default function ChatPage() {
           <input
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder={listening ? "Listening…" : "Ask in English or Hinglish, e.g. 'make it two'…"}
-            className="flex-1 rounded-lg border px-3 py-2 text-sm"
-            style={{ borderColor: "var(--border)", backgroundColor: "var(--canvas)" }}
+            placeholder={listening ? "Listening…" : "Message Genie in English or Hinglish…"}
+            className="flex-1 bg-transparent px-2 py-2 text-sm outline-none"
           />
           <button
             type="submit"
             disabled={busy || !input.trim()}
             aria-label="Send message"
-            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg disabled:opacity-50"
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-transform duration-150 hover:scale-105 active:scale-95 disabled:opacity-40"
             style={{ backgroundColor: "var(--marigold)", color: "var(--marigold-ink)" }}
           >
-            <Send className="h-4 w-4" />
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
           </button>
         </form>
       </section>
 
-      {/* Right: Desktop fixed Safety Receipt */}
-      <div className="hidden lg:col-span-5 lg:block">
+      {/* Right: Desktop Safety Receipt (never clipped!) */}
+      <div className="hidden lg:col-span-4 lg:block">
         <div className="sticky top-20">
           <SafetyReceipt {...receiptProps} />
         </div>
@@ -738,7 +919,7 @@ export default function ChatPage() {
 
       {/* Mobile bottom sheet */}
       {sheetOpen && (
-        <div className="fixed inset-0 z-50 flex items-end bg-black/50 lg:hidden">
+        <div className="fixed inset-0 z-50 flex items-end bg-black/60 backdrop-blur-xs lg:hidden">
           <div className="max-h-[85vh] w-full overflow-y-auto rounded-t-2xl p-4" style={{ backgroundColor: "var(--canvas)" }}>
             <div className="mb-3 flex items-center justify-between">
               <span className="font-display text-base font-bold">Safety Receipt</span>

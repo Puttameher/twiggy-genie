@@ -61,7 +61,18 @@ export function createUserMcpServer(service: CommerceService, userId: string): M
     async (args) => {
       try {
         const parsed = searchRestaurantsInputSchema.parse(args);
-        const restaurants = await service.searchRestaurants(userId, parsed);
+        const all = await service.searchRestaurants(userId, { ...parsed, limit: parsed.limit ?? 8 });
+        const restaurants = all.slice(0, parsed.limit ?? 8).map((r) => ({
+          id: r.id,
+          name: r.name,
+          city: r.city,
+          cuisine: r.cuisine,
+          rating: r.rating,
+          etaMinutes: r.etaMinutes,
+          isOpenNow: r.isOpenNow,
+          openHours: r.openHours,
+          priceBand: r.priceBand
+        }));
         return okResult({ count: restaurants.length, restaurants });
       } catch (err) {
         return errorResult(err);
@@ -92,7 +103,39 @@ export function createUserMcpServer(service: CommerceService, userId: string): M
           maxPrice: parsed.maxPrice,
           spicyMin: parsed.spicyMin
         });
-        return okResult(result);
+        // Keep payload compact for fast LLM tool calling (prioritize safe dishes, return up to 12)
+        const sorted = [...result.dishes].sort((a, b) => {
+          if (a.safeForUser !== b.safeForUser) return a.safeForUser ? -1 : 1;
+          return b.rating - a.rating;
+        });
+        const compactDishes = sorted.slice(0, 12).map((d) => ({
+          id: d.id,
+          name: d.name,
+          price: d.price,
+          vegType: d.vegType,
+          jainFriendly: d.jainFriendly,
+          spiceLevel: d.spiceLevel,
+          allergens: d.allergens,
+          prepMinutes: d.prepMinutes,
+          rating: d.rating,
+          safeForUser: d.safeForUser,
+          ...(d.blockedReasons.length > 0 ? { blockedReasons: d.blockedReasons } : {})
+        }));
+        return okResult({
+          restaurant: {
+            id: result.restaurant.id,
+            name: result.restaurant.name,
+            city: result.restaurant.city,
+            cuisine: result.restaurant.cuisine,
+            descriptionSafe: result.restaurant.descriptionSafe,
+            rating: result.restaurant.rating,
+            openHours: result.restaurant.openHours,
+            isOpenNow: result.restaurant.isOpenNow,
+            etaMinutes: result.restaurant.etaMinutes
+          },
+          totalDishesInMenu: result.dishes.length,
+          dishes: compactDishes
+        });
       } catch (err) {
         return errorResult(err);
       }
