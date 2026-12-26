@@ -1,12 +1,86 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Check, Mic, MicOff, Sparkles } from "lucide-react";
 import { apiFetch, ApiError, getStoredToken } from "@/lib/api";
 import type { Diet, UserProfile } from "@/lib/types";
 
 const CITIES = ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Pune", "Chennai"];
 const ALLERGENS = ["peanut", "tree_nut", "dairy", "gluten", "soy", "egg", "shellfish"];
+
+interface SpeechRecLike {
+  lang: string;
+  interimResults: boolean;
+  onresult: ((ev: { results: ArrayLike<{ 0: { transcript: string } }> }) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+const ALLERGEN_KEYWORDS: Record<string, string> = {
+  peanut: "peanut",
+  peanuts: "peanut",
+  groundnut: "peanut",
+  groundnuts: "peanut",
+  moongphali: "peanut",
+  "tree nut": "tree_nut",
+  nuts: "tree_nut",
+  cashew: "tree_nut",
+  almond: "tree_nut",
+  badam: "tree_nut",
+  kaju: "tree_nut",
+  dairy: "dairy",
+  milk: "dairy",
+  lactose: "dairy",
+  cheese: "dairy",
+  paneer: "dairy",
+  gluten: "gluten",
+  wheat: "gluten",
+  maida: "gluten",
+  soy: "soy",
+  soya: "soy",
+  tofu: "soy",
+  egg: "egg",
+  eggs: "egg",
+  anda: "egg",
+  shellfish: "shellfish",
+  prawn: "shellfish",
+  prawns: "shellfish",
+  shrimp: "shellfish",
+  crab: "shellfish"
+};
+
+function parseSpokenProfile(transcript: string): {
+  city?: string;
+  diet?: Diet;
+  allergens: string[];
+  budget?: number;
+} {
+  const lower = transcript.toLowerCase();
+  const foundCity = CITIES.find((c) => lower.includes(c.toLowerCase()));
+
+  let diet: Diet | undefined;
+  if (/\bjain\b/.test(lower)) diet = "jain";
+  else if (/\beggetarian\b|\begg\s*only\b/.test(lower)) diet = "eggetarian";
+  else if (/\bnon\s*-?\s*veg\b|\bchicken\b|\bmeat\b/.test(lower)) diet = "nonveg";
+  else if (/\bveg\b|\bvegetarian\b|\bpure\s*veg\b/.test(lower)) diet = "veg";
+
+  const allergenSet = new Set<string>();
+  for (const [kw, canonical] of Object.entries(ALLERGEN_KEYWORDS)) {
+    if (lower.includes(kw)) allergenSet.add(canonical);
+  }
+
+  let budget: number | undefined;
+  const budgetMatch = /(?:budget|under|below|max|₹|rs\.?|rupees?)\s*(\d{2,5})/.exec(lower) ?? /(\d{3,5})\s*(?:rupees?|budget|rs)/.exec(lower);
+  if (budgetMatch) {
+    const val = Number(budgetMatch[1]);
+    if (val >= 50 && val <= 100000) budget = val;
+  }
+
+  return { city: foundCity, diet, allergens: [...allergenSet], budget };
+}
 
 export default function ProfilePage() {
   const router = useRouter();
@@ -19,11 +93,24 @@ export default function ProfilePage() {
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Voice mascot assistant state
+  const [voiceSupported, setVoiceSupported] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [transcript, setTranscript] = useState("");
+  const [parsedSummary, setParsedSummary] = useState<string | null>(null);
+  const recRef = useRef<SpeechRecLike | null>(null);
+
   useEffect(() => {
     if (!getStoredToken()) {
       router.replace("/login");
       return;
     }
+    const win = window as unknown as {
+      SpeechRecognition?: new () => SpeechRecLike;
+      webkitSpeechRecognition?: new () => SpeechRecLike;
+    };
+    setVoiceSupported(Boolean(win.SpeechRecognition || win.webkitSpeechRecognition));
+
     apiFetch<UserProfile>("/api/profile")
       .then((p) => {
         setName(p.name);
@@ -37,6 +124,58 @@ export default function ProfilePage() {
         if (err instanceof ApiError && err.status === 401) router.replace("/login");
       });
   }, [router]);
+
+  function startVoiceProfile() {
+    if (listening && recRef.current) {
+      recRef.current.stop();
+      setListening(false);
+      return;
+    }
+    const win = window as unknown as {
+      SpeechRecognition?: new () => SpeechRecLike;
+      webkitSpeechRecognition?: new () => SpeechRecLike;
+    };
+    const Ctor = win.SpeechRecognition || win.webkitSpeechRecognition;
+    if (!Ctor) return;
+    const rec = new Ctor();
+    rec.lang = "en-IN";
+    rec.interimResults = false;
+    rec.onresult = (ev) => {
+      const spoken = ev.results?.[0]?.[0]?.transcript ?? "";
+      if (!spoken) return;
+      setTranscript(spoken);
+      const parsed = parseSpokenProfile(spoken);
+      const changes: string[] = [];
+      if (parsed.city) {
+        setCity(parsed.city);
+        changes.push(`City → ${parsed.city}`);
+      }
+      if (parsed.diet) {
+        setDiet(parsed.diet);
+        changes.push(`Diet → ${parsed.diet}`);
+      }
+      if (parsed.allergens.length > 0) {
+        setAllergens((prev) => [...new Set([...prev, ...parsed.allergens])]);
+        changes.push(`Allergens added → ${parsed.allergens.join(", ")}`);
+      }
+      if (parsed.budget) {
+        setBudget(parsed.budget);
+        changes.push(`Budget → ₹${parsed.budget}`);
+      }
+      setSaved(false);
+      setParsedSummary(
+        changes.length > 0
+          ? `Updated: ${changes.join(" · ")}. Click Save changes to lock it in.`
+          : "Didn't catch a city, diet, allergen, or budget — try saying e.g. 'Mumbai, Jain, no peanuts, budget 400'."
+      );
+    };
+    rec.onerror = () => setListening(false);
+    rec.onend = () => setListening(false);
+    recRef.current = rec;
+    setListening(true);
+    setParsedSummary(null);
+    rec.start();
+  }
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
@@ -54,35 +193,113 @@ export default function ProfilePage() {
   }
 
   return (
-    <div className="mx-auto max-w-2xl px-4 py-8">
-      <h1 className="font-display text-3xl font-bold">Safety Profile</h1>
-      <p className="mt-1 text-sm" style={{ color: "var(--ink-muted)" }}>
-        Changes take effect immediately across chat, browse, and MCP tool calls.
-      </p>
+    <div className="mx-auto max-w-3xl px-4 py-8 space-y-6">
+      <div>
+        <h1 className="font-display text-3xl font-semibold tracking-tight">Safety Profile</h1>
+        <p className="mt-1 text-sm" style={{ color: "var(--ink-muted)" }}>
+          Speak your preferences to the Twiggy assistant or edit them manually below.
+        </p>
+      </div>
 
+      {/* Interactive Twiggy Mascot AI Voice Assistant */}
+      <section
+        className="flex flex-col items-center gap-5 rounded-2xl border p-6 sm:flex-row sm:justify-between"
+        style={{
+          borderColor: "var(--border)",
+          background:
+            "linear-gradient(125deg, var(--surface) 0%, color-mix(in srgb, var(--marigold) 7%, var(--surface)) 100%)"
+        }}
+      >
+        <div className="flex items-center gap-4">
+          {/* Playful minimal Twiggy AI Mascot */}
+          <div
+            className={`relative flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border ${
+              listening ? "mascot-listening" : "anim-float"
+            }`}
+            style={{
+              borderColor: listening ? "var(--marigold)" : "var(--border)",
+              backgroundColor: "var(--surface-alt)"
+            }}
+          >
+            <svg viewBox="0 0 64 64" className="h-11 w-11" aria-hidden="true">
+              {/* Cute minimalist rounded bot/chef dome using our logo tones */}
+              <rect x="12" y="18" width="40" height="32" rx="14" fill="#18181C" stroke="rgba(255,255,255,0.22)" strokeWidth="2" />
+              <circle cx="25" cy="33" r={listening ? "3.5" : "3"} fill={listening ? "#FFB300" : "#3AD992"} />
+              <circle cx="39" cy="33" r={listening ? "3.5" : "3"} fill={listening ? "#FFB300" : "#3AD992"} />
+              <path d="M26 41 Q32 45 38 41" fill="none" stroke="rgba(255,255,255,0.75)" strokeWidth="2.2" strokeLinecap="round" />
+              <line x1="32" y1="10" x2="32" y2="18" stroke="#FFB300" strokeWidth="2.5" strokeLinecap="round" />
+              <circle cx="32" cy="9" r="3" fill="#FFB300" />
+            </svg>
+          </div>
+
+          <div>
+            <div className="flex items-center gap-1.5">
+              <Sparkles className="h-3.5 w-3.5" style={{ color: "var(--marigold)" }} />
+              <p className="font-display text-base font-bold">Speak your preferences</p>
+            </div>
+            <p className="mt-1 max-w-md text-xs leading-relaxed" style={{ color: "var(--ink-muted)" }}>
+              Try: <em>&ldquo;I&rsquo;m in Mumbai, vegetarian, allergic to peanuts and dairy, budget 400&rdquo;</em>
+            </p>
+            {transcript && (
+              <p className="mt-2 text-xs italic" style={{ color: "var(--ink)" }}>
+                Heard: &ldquo;{transcript}&rdquo;
+              </p>
+            )}
+            {parsedSummary && (
+              <p className="mt-1 text-xs font-medium" style={{ color: "var(--chutney)" }}>
+                {parsedSummary}
+              </p>
+            )}
+          </div>
+        </div>
+
+        {voiceSupported ? (
+          <button
+            type="button"
+            onClick={startVoiceProfile}
+            className="inline-flex shrink-0 items-center gap-2 rounded-full border px-5 py-2.5 text-xs font-bold transition-transform duration-150 hover:scale-105 active:scale-95"
+            style={{
+              borderColor: listening ? "var(--chilli)" : "var(--marigold)",
+              backgroundColor: listening
+                ? "color-mix(in srgb, var(--chilli) 16%, transparent)"
+                : "color-mix(in srgb, var(--marigold) 16%, transparent)",
+              color: listening ? "var(--chilli)" : "var(--marigold)"
+            }}
+          >
+            {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+            {listening ? "Listening…" : "Tap to speak"}
+          </button>
+        ) : (
+          <span className="text-[11px]" style={{ color: "var(--ink-muted)" }}>
+            Voice unsupported in this browser — edit below
+          </span>
+        )}
+      </section>
+
+      {/* Manual form */}
       <form
         onSubmit={handleSave}
-        className="mt-6 space-y-5 rounded-xl border p-6"
+        className="space-y-5 rounded-2xl border p-6"
         style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
       >
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label htmlFor="p-name" className="mb-1 block text-xs font-semibold">Name</label>
+            <label htmlFor="p-name" className="mb-1.5 block text-xs font-semibold">Name</label>
             <input
               id="p-name"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full rounded-lg border px-3 py-2 text-sm"
+              className="w-full rounded-xl border px-3 py-2 text-sm outline-none focus:border-white/35"
               style={{ borderColor: "var(--border)", backgroundColor: "var(--canvas)" }}
             />
           </div>
           <div>
-            <label htmlFor="p-city" className="mb-1 block text-xs font-semibold">City</label>
+            <label htmlFor="p-city" className="mb-1.5 block text-xs font-semibold">City</label>
             <select
               id="p-city"
               value={city}
               onChange={(e) => setCity(e.target.value)}
-              className="w-full rounded-lg border px-3 py-2 text-sm"
+              className="w-full rounded-xl border px-3 py-2 text-sm outline-none focus:border-white/35"
               style={{ borderColor: "var(--border)", backgroundColor: "var(--canvas)" }}
             >
               {CITIES.map((c) => <option key={c} value={c}>{c}</option>)}
@@ -91,24 +308,24 @@ export default function ProfilePage() {
         </div>
 
         <div>
-          <label htmlFor="p-address" className="mb-1 block text-xs font-semibold">Delivery address</label>
+          <label htmlFor="p-address" className="mb-1.5 block text-xs font-semibold">Delivery address</label>
           <input
             id="p-address"
             value={address}
             onChange={(e) => setAddress(e.target.value)}
-            className="w-full rounded-lg border px-3 py-2 text-sm"
+            className="w-full rounded-xl border px-3 py-2 text-sm outline-none focus:border-white/35"
             style={{ borderColor: "var(--border)", backgroundColor: "var(--canvas)" }}
           />
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label htmlFor="p-diet" className="mb-1 block text-xs font-semibold">Diet</label>
+            <label htmlFor="p-diet" className="mb-1.5 block text-xs font-semibold">Diet</label>
             <select
               id="p-diet"
               value={diet}
               onChange={(e) => setDiet(e.target.value as Diet)}
-              className="w-full rounded-lg border px-3 py-2 text-sm"
+              className="w-full rounded-xl border px-3 py-2 text-sm outline-none focus:border-white/35"
               style={{ borderColor: "var(--border)", backgroundColor: "var(--canvas)" }}
             >
               <option value="jain">Jain</option>
@@ -118,7 +335,7 @@ export default function ProfilePage() {
             </select>
           </div>
           <div>
-            <label htmlFor="p-budget" className="mb-1 block text-xs font-semibold">Default budget (₹)</label>
+            <label htmlFor="p-budget" className="mb-1.5 block text-xs font-semibold">Default budget (₹)</label>
             <input
               id="p-budget"
               type="number"
@@ -126,14 +343,14 @@ export default function ProfilePage() {
               max={100000}
               value={budget}
               onChange={(e) => setBudget(Number(e.target.value))}
-              className="w-full rounded-lg border px-3 py-2 text-sm tabular-nums"
+              className="w-full rounded-xl border px-3 py-2 text-sm tabular-nums outline-none focus:border-white/35"
               style={{ borderColor: "var(--border)", backgroundColor: "var(--canvas)" }}
             />
           </div>
         </div>
 
         <div>
-          <p className="mb-2 text-xs font-semibold">Allergens</p>
+          <p className="mb-2 text-xs font-semibold">Allergens strictly blocked by Safety Kernel</p>
           <div className="flex flex-wrap gap-2">
             {ALLERGENS.map((a) => {
               const active = allergens.includes(a);
@@ -146,11 +363,11 @@ export default function ProfilePage() {
                       prev.includes(a) ? prev.filter((x) => x !== a) : [...prev, a]
                     )
                   }
-                  className="rounded-full border px-3 py-1.5 text-xs font-semibold capitalize"
+                  className="rounded-full border px-3.5 py-1.5 text-xs font-semibold capitalize transition-colors"
                   style={{
                     borderColor: active ? "var(--chilli)" : "var(--border)",
-                    backgroundColor: active ? "color-mix(in srgb, var(--chilli) 12%, transparent)" : "var(--canvas)",
-                    color: active ? "var(--chilli)" : "var(--ink)"
+                    backgroundColor: active ? "color-mix(in srgb, var(--chilli) 14%, transparent)" : "var(--canvas)",
+                    color: active ? "var(--chilli)" : "var(--ink-muted)"
                   }}
                 >
                   {a.replace("_", " ")}
@@ -160,16 +377,24 @@ export default function ProfilePage() {
           </div>
         </div>
 
-        {saved && <p className="text-xs font-semibold" style={{ color: "var(--chutney)" }}>Profile saved.</p>}
-        {error && <p className="text-xs font-semibold" style={{ color: "var(--chilli)" }}>{error}</p>}
+        <div className="flex items-center justify-between pt-2">
+          <div>
+            {saved && (
+              <p className="inline-flex items-center gap-1.5 text-xs font-semibold" style={{ color: "var(--chutney)" }}>
+                <Check className="h-3.5 w-3.5" /> Saved to your Safety Profile
+              </p>
+            )}
+            {error && <p className="text-xs font-semibold" style={{ color: "var(--chilli)" }}>{error}</p>}
+          </div>
 
-        <button
-          type="submit"
-          className="rounded-xl px-5 py-2.5 text-sm font-semibold transition-opacity hover:opacity-90"
-          style={{ backgroundColor: "var(--ink)", color: "var(--canvas)" }}
-        >
-          Save changes
-        </button>
+          <button
+            type="submit"
+            className="rounded-xl px-6 py-2.5 text-sm font-semibold transition-opacity hover:opacity-90"
+            style={{ backgroundColor: "var(--ink)", color: "var(--canvas)" }}
+          >
+            Save changes
+          </button>
+        </div>
       </form>
     </div>
   );

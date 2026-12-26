@@ -3,9 +3,13 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
+  ArrowRight,
+  AudioLines,
   Check,
   ChevronDown,
   ChevronUp,
+  Flame,
+  Leaf,
   Loader2,
   Mic,
   MicOff,
@@ -14,6 +18,7 @@ import {
   Send,
   ShieldBan,
   Sparkles,
+  Star,
   Volume2,
   VolumeX,
   Wrench,
@@ -57,10 +62,28 @@ interface SuggestionItem {
 
 const ORDER_STEPS = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"] as const;
 
-const QUICK_PROMPTS = [
-  "Something spicy under ₹300, no peanuts",
-  "Kuch teekha veg mangwa do ₹300 ke andar",
-  "Show me open Jain options nearby"
+const PROMPT_CARDS = [
+  {
+    icon: Flame,
+    accent: "var(--chilli)",
+    line1: "Something spicy",
+    line2: "under ₹300, no peanuts",
+    prompt: "Order something spicy under ₹300, no peanuts"
+  },
+  {
+    icon: Leaf,
+    accent: "var(--chutney)",
+    line1: "Kuch teekha veg",
+    line2: "mangwa do ₹300 ke andar",
+    prompt: "Kuch teekha veg mangwa do ₹300 ke andar"
+  },
+  {
+    icon: Star,
+    accent: "var(--marigold)",
+    line1: "Show me open",
+    line2: "Jain options nearby",
+    prompt: "Show me open Jain options nearby"
+  }
 ];
 
 interface SpeechRecLike {
@@ -118,35 +141,6 @@ function extractInlineDishes(trace: ToolTraceEntry[]): InlineDishCard[] {
     }));
 }
 
-function renderFormattedText(text: string) {
-  const lines = text.split("\n");
-  return lines.map((line, i) => {
-    const parts = line.split(/(\*\*[^*]+\*\*)/g);
-    const rendered = parts.map((p, idx) =>
-      p.startsWith("**") && p.endsWith("**") ? (
-        <strong key={idx} className="font-semibold">
-          {p.slice(2, -2)}
-        </strong>
-      ) : (
-        <span key={idx}>{p}</span>
-      )
-    );
-    if (line.trim().startsWith("- ")) {
-      return (
-        <div key={i} className="flex gap-2 pl-1">
-          <span className="mt-2 h-1 w-1 shrink-0 rounded-full" style={{ backgroundColor: "var(--marigold)" }} />
-          <span>{renderInlineBold(line.trim().slice(2))}</span>
-        </div>
-      );
-    }
-    return (
-      <p key={i} className={line.trim() === "" ? "h-2" : ""}>
-        {rendered}
-      </p>
-    );
-  });
-}
-
 function renderInlineBold(text: string) {
   return text.split(/(\*\*[^*]+\*\*)/g).map((p, idx) =>
     p.startsWith("**") && p.endsWith("**") ? (
@@ -157,6 +151,24 @@ function renderInlineBold(text: string) {
       <span key={idx}>{p}</span>
     )
   );
+}
+
+function renderFormattedText(text: string) {
+  return text.split("\n").map((line, i) => {
+    if (line.trim().startsWith("- ")) {
+      return (
+        <div key={i} className="flex gap-2 pl-1">
+          <span className="mt-2 h-1 w-1 shrink-0 rounded-full" style={{ backgroundColor: "var(--marigold)" }} />
+          <span>{renderInlineBold(line.trim().slice(2))}</span>
+        </div>
+      );
+    }
+    return (
+      <p key={i} className={line.trim() === "" ? "h-2" : ""}>
+        {renderInlineBold(line)}
+      </p>
+    );
+  });
 }
 
 export default function ChatPage() {
@@ -171,7 +183,6 @@ export default function ChatPage() {
   });
   const [placedOrder, setPlacedOrder] = useState<OrderView | null>(null);
   const [usuals, setUsuals] = useState<SuggestionItem[]>([]);
-  const [timePicks, setTimePicks] = useState<{ label: string; suggestions: SuggestionItem[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [addedId, setAddedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -194,16 +205,12 @@ export default function ChatPage() {
     }
   }
 
-  async function loadSuggestions() {
+  async function loadUsuals() {
     try {
-      const [u, t] = await Promise.all([
-        apiFetch<{ suggestions: SuggestionItem[] }>("/api/suggestions/usual"),
-        apiFetch<{ label: string; suggestions: SuggestionItem[] }>("/api/suggestions/time")
-      ]);
+      const u = await apiFetch<{ suggestions: SuggestionItem[] }>("/api/suggestions/usual");
       setUsuals(u.suggestions);
-      setTimePicks(t);
     } catch {
-      // Non-fatal
+      // non-fatal
     }
   }
 
@@ -219,10 +226,10 @@ export default function ChatPage() {
     setVoiceSupported(Boolean(win.SpeechRecognition || win.webkitSpeechRecognition));
     setTtsSupported("speechSynthesis" in window);
     void refreshCart();
-    void loadSuggestions();
+    void loadUsuals();
   }, [router]);
 
-  // G3: Live order tracking over SSE
+  // G3: SSE live order tracking
   useEffect(() => {
     if (!placedOrder || placedOrder.status === "DELIVERED" || placedOrder.status === "CANCELLED") {
       return;
@@ -400,9 +407,7 @@ export default function ChatPage() {
           } else if (eventName === "text-delta") {
             finalReply += payload.text;
             setMessages((prev) =>
-              prev.map((m) =>
-                m.id === assistantId ? { ...m, content: m.content + payload.text } : m
-              )
+              prev.map((m) => (m.id === assistantId ? { ...m, content: m.content + payload.text } : m))
             );
           } else if (eventName === "done") {
             setGateState(payload.gateState);
@@ -413,7 +418,7 @@ export default function ChatPage() {
                 const trace = (payload.toolTrace as ToolTraceEntry[]) ?? m.toolTrace ?? [];
                 return {
                   ...m,
-                  content: (payload.text || m.content || "").trim() || "I updated your search — pick a safe dish below.",
+                  content: (payload.text || m.content || "").trim() || "Pick one of the safe dishes below.",
                   toolTrace: trace,
                   inlineDishes: extractInlineDishes(trace),
                   streamingTools: [],
@@ -526,7 +531,7 @@ export default function ChatPage() {
       setPlacedOrder(order);
       setGateState({ pendingConfirmationId: null, sawOverBudgetWarning: false, sawHighValueWarning: false });
       await refreshCart();
-      void loadSuggestions();
+      void loadUsuals();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not place order.");
     } finally {
@@ -548,358 +553,385 @@ export default function ChatPage() {
   };
 
   return (
-    <div className="mx-auto grid max-w-7xl gap-6 px-4 py-5 lg:grid-cols-12">
-      {/* Left: Claude-grade Streaming Chat */}
-      <section className="flex h-[calc(100vh-5.75rem)] flex-col lg:col-span-8">
-        {/* Subtle header */}
-        <div className="flex items-center justify-between pb-3">
-          <div className="flex items-center gap-2.5">
-            <span
-              className="inline-flex h-8 w-8 items-center justify-center rounded-xl"
-              style={{ backgroundColor: "color-mix(in srgb, var(--marigold) 18%, transparent)", color: "var(--marigold)" }}
-            >
-              <Sparkles className="h-4 w-4" />
-            </span>
-            <div>
-              <h1 className="font-display text-base font-bold leading-none">Genie</h1>
-              <p className="mt-0.5 text-[11px]" style={{ color: "var(--ink-muted)" }}>
-                Connected to 10 live MCP tools
-              </p>
+    <div className="relative mx-auto max-w-7xl px-4 pt-2 pb-4">
+      <div className="grid gap-6 lg:grid-cols-12">
+        {/* Left: Exact Image 1 spatial layout in our obsidian theme */}
+        <section className="relative flex h-[calc(100vh-5.75rem)] flex-col lg:col-span-8">
+          {/* Top bar */}
+          <div className="flex items-center justify-between py-2">
+            <div className="flex items-center gap-3">
+              <span
+                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border"
+                style={{
+                  backgroundColor: "color-mix(in srgb, var(--marigold) 12%, transparent)",
+                  borderColor: "color-mix(in srgb, var(--marigold) 28%, transparent)",
+                  color: "var(--marigold)"
+                }}
+              >
+                <Sparkles className="h-4 w-4" />
+              </span>
+              <div>
+                <div className="flex items-center gap-1.5">
+                  <h1 className="font-display text-sm font-bold leading-none">Genie</h1>
+                  <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: "var(--chutney)" }} />
+                </div>
+                <p className="mt-1 text-[11px]" style={{ color: "var(--ink-muted)" }}>
+                  Connected to 10 live MCP tools
+                </p>
+              </div>
             </div>
+
+            {ttsSupported && (
+              <button
+                type="button"
+                onClick={() => setSpeakReplies((v) => !v)}
+                title={speakReplies ? "Mute voice replies" : "Read replies aloud"}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border transition-colors"
+                style={{
+                  borderColor: speakReplies ? "var(--chutney)" : "var(--border)",
+                  backgroundColor: "var(--surface)",
+                  color: speakReplies ? "var(--chutney)" : "var(--ink-muted)"
+                }}
+              >
+                {speakReplies ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+              </button>
+            )}
           </div>
 
-          {ttsSupported && (
-            <button
-              type="button"
-              onClick={() => setSpeakReplies((v) => !v)}
-              title={speakReplies ? "Mute voice replies" : "Read replies aloud"}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors"
-              style={{
-                borderColor: speakReplies ? "var(--chutney)" : "var(--border)",
-                backgroundColor: "var(--surface)",
-                color: speakReplies ? "var(--chutney)" : "var(--ink-muted)"
-              }}
-            >
-              {speakReplies ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
-            </button>
-          )}
-        </div>
+          {/* Main scrollable body */}
+          <div ref={scrollRef} className="flex-1 overflow-y-auto pr-1 pb-4">
+            {messages.length === 0 ? (
+              <div className="relative flex min-h-full flex-col items-center justify-center py-6 text-center">
+                {/* Subtle calm monochrome ambient glow (no noisy wallpaper!) */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-1/2 left-1/2 h-[340px] w-[520px] -translate-x-1/2 -translate-y-1/2 rounded-full opacity-25 blur-3xl"
+                  style={{
+                    background: "radial-gradient(circle, rgba(255,179,0,0.22) 0%, rgba(255,255,255,0.06) 50%, transparent 75%)"
+                  }}
+                />
 
-        {/* Scrollable editorial conversation */}
-        <div ref={scrollRef} className="flex-1 space-y-6 overflow-y-auto pr-2 pb-4">
-          {messages.length === 0 && (
-            <div className="mx-auto max-w-xl space-y-6 py-10">
-              <div className="text-center">
-                <p className="font-display text-3xl font-extrabold tracking-tight">
-                  What are you craving tonight?
-                </p>
-                <p className="mt-2 text-sm" style={{ color: "var(--ink-muted)" }}>
+                <h2 className="relative anim-reveal font-display text-4xl font-extrabold leading-[1.06] tracking-tight sm:text-5xl md:text-[3.4rem]">
+                  What are you
+                  <br />
+                  <span className="headline-sheen italic pr-1.5">craving</span> tonight?
+                </h2>
+
+                <p className="relative anim-reveal mt-4 max-w-md text-sm" style={{ color: "var(--ink-muted)", animationDelay: "80ms" }}>
                   Ask in English or Hinglish. Genie checks allergens, diet, and IST hours in real time.
                 </p>
-              </div>
 
-              <div className="flex flex-wrap justify-center gap-2">
-                {QUICK_PROMPTS.map((q) => (
-                  <button
-                    key={q}
-                    type="button"
-                    onClick={() => void sendTurn(q)}
-                    className="rounded-full border px-3.5 py-2 text-xs font-medium transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--marigold)]"
-                    style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
-                  >
-                    {q}
-                  </button>
-                ))}
-              </div>
+                <p className="relative anim-reveal mt-2.5 inline-flex items-center gap-1.5 text-xs font-medium" style={{ color: "var(--ink-muted)", animationDelay: "130ms" }}>
+                  <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: "var(--chutney)" }} />
+                  Powered by Twiggy MCP
+                </p>
 
-              {usuals.length > 0 && (
-                <div className="space-y-2 rounded-2xl border p-4" style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}>
-                  <p className="flex items-center gap-1.5 text-xs font-semibold">
-                    <Sparkles className="h-3.5 w-3.5" style={{ color: "var(--marigold)" }} />
-                    Your usual
-                  </p>
-                  <div className="flex flex-wrap gap-2">
+                {/* 3 horizontal pill prompt cards with circular arrow (matches Image 1!) */}
+                <div className="relative anim-reveal mt-8 grid w-full max-w-3xl gap-3 sm:grid-cols-3" style={{ animationDelay: "190ms" }}>
+                  {PROMPT_CARDS.map((card) => {
+                    const Icon = card.icon;
+                    return (
+                      <button
+                        key={card.prompt}
+                        type="button"
+                        onClick={() => void sendTurn(card.prompt)}
+                        className="group flex items-center justify-between gap-2.5 rounded-2xl border px-4 py-3 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-white/25"
+                        style={{ borderColor: "var(--border)", backgroundColor: "rgba(255,255,255,0.025)" }}
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <Icon className="h-4 w-4 shrink-0" style={{ color: card.accent }} />
+                          <div className="min-w-0 text-xs leading-snug">
+                            <p className="truncate font-semibold">{card.line1}</p>
+                            <p className="truncate" style={{ color: "var(--ink-muted)" }}>{card.line2}</p>
+                          </div>
+                        </div>
+                        <span
+                          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition-transform duration-200 group-hover:translate-x-0.5"
+                          style={{ borderColor: "var(--border)", color: "var(--ink-muted)" }}
+                        >
+                          <ArrowRight className="h-3 w-3" />
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* G2: Your Usual pill strip when user has past orders */}
+                {usuals.length > 0 && (
+                  <div className="relative mt-5 flex flex-wrap items-center justify-center gap-2 text-xs">
+                    <span style={{ color: "var(--ink-muted)" }}>Your usual:</span>
                     {usuals.map((u) => (
                       <button
                         key={u.dishId}
                         type="button"
                         onClick={() => void handleDirectAdd(u.dishId, u.dishName)}
-                        className="rounded-lg border px-3 py-1.5 text-xs transition-colors hover:border-[var(--chutney)]"
-                        style={{ borderColor: "var(--border)", backgroundColor: "var(--canvas)" }}
+                        className="rounded-full border px-3 py-1 font-medium transition-colors hover:border-[var(--chutney)]"
+                        style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
                       >
-                        <span className="font-semibold">{u.dishName}</span>
-                        <span className="ml-1.5 tabular-nums" style={{ color: "var(--ink-muted)" }}>₹{u.price}</span>
+                        {u.dishName} <span className="tabular-nums opacity-70">₹{u.price}</span>
                       </button>
                     ))}
                   </div>
-                </div>
-              )}
-
-              {timePicks && timePicks.suggestions.length > 0 && (
-                <div className="space-y-2.5">
-                  <p className="text-xs font-semibold" style={{ color: "var(--ink-muted)" }}>
-                    {timePicks.label} in your city
-                  </p>
-                  <div className="grid gap-2.5 sm:grid-cols-3">
-                    {timePicks.suggestions.map((s) => {
-                      const isAdded = addedId === s.dishId;
-                      return (
-                        <button
-                          key={s.dishId}
-                          type="button"
-                          onClick={() => void handleDirectAdd(s.dishId, s.dishName)}
-                          className="group rounded-xl border p-3.5 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--marigold)]"
-                          style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
+                )}
+              </div>
+            ) : (
+              <div className="space-y-6 pt-3">
+                {messages.map((m) => (
+                  <div key={m.id} className={`anim-msg flex flex-col ${m.role === "user" ? "items-end" : "items-start"}`}>
+                    {m.role === "user" ? (
+                      <div
+                        className="max-w-[82%] rounded-2xl rounded-tr-sm px-4 py-2.5 text-sm leading-relaxed"
+                        style={{ backgroundColor: "var(--surface-alt)", color: "var(--ink)" }}
+                      >
+                        {m.content}
+                      </div>
+                    ) : (
+                      <div className="flex w-full max-w-[92%] gap-3">
+                        <span
+                          className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border"
+                          style={{
+                            borderColor: "color-mix(in srgb, var(--marigold) 26%, transparent)",
+                            backgroundColor: "color-mix(in srgb, var(--marigold) 12%, transparent)",
+                            color: "var(--marigold)"
+                          }}
                         >
-                          <p className="truncate text-sm font-semibold">{s.dishName}</p>
-                          <p className="mt-0.5 truncate text-[11px]" style={{ color: "var(--ink-muted)" }}>{s.restaurantName}</p>
-                          <div className="mt-2.5 flex items-center justify-between text-xs tabular-nums">
-                            <span className="font-bold">₹{s.price}</span>
-                            <span
-                              className="inline-flex items-center gap-1 font-semibold"
-                              style={{ color: "var(--chutney)" }}
-                            >
-                              {isAdded ? <><Check className="h-3 w-3" /> Added</> : <><Plus className="h-3 w-3" /> Add</>}
-                            </span>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
+                          <Sparkles className="h-3.5 w-3.5" />
+                        </span>
 
-          {messages.map((m) => (
-            <div key={m.id} className={`anim-msg flex flex-col ${m.role === "user" ? "items-end" : "items-start"}`}>
-              {m.role === "user" ? (
-                <div
-                  className="max-w-[82%] rounded-2xl rounded-tr-sm px-4 py-2.5 text-sm leading-relaxed"
-                  style={{ backgroundColor: "var(--surface-alt)", color: "var(--ink)" }}
-                >
-                  {m.content}
-                </div>
-              ) : (
-                <div className="flex w-full max-w-[92%] gap-3">
-                  <span
-                    className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
-                    style={{ backgroundColor: "color-mix(in srgb, var(--marigold) 16%, transparent)", color: "var(--marigold)" }}
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                  </span>
+                        <div className="min-w-0 flex-1 space-y-2.5">
+                          {m.streamingTools && m.streamingTools.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {m.streamingTools.map((t, i) => (
+                                <span
+                                  key={`${t}_${i}`}
+                                  className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium"
+                                  style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
+                                >
+                                  <Loader2 className="h-3 w-3 animate-spin" style={{ color: "var(--marigold)" }} />
+                                  {t.replaceAll("_", " ")}
+                                </span>
+                              ))}
+                            </div>
+                          )}
 
-                  <div className="min-w-0 flex-1 space-y-2.5">
-                    {/* Live animated tool pills while streaming */}
-                    {m.streamingTools && m.streamingTools.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {m.streamingTools.map((t, i) => (
-                          <span
-                            key={`${t}_${i}`}
-                            className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium"
-                            style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
-                          >
-                            <Loader2 className="h-3 w-3 animate-spin" style={{ color: "var(--marigold)" }} />
-                            {t.replaceAll("_", " ")}
-                          </span>
-                        ))}
+                          {m.content ? (
+                            <div className="space-y-1 text-sm leading-relaxed">{renderFormattedText(m.content)}</div>
+                          ) : busy && m === messages[messages.length - 1] && (!m.streamingTools || m.streamingTools.length === 0) ? (
+                            <div className="flex items-center gap-1.5 py-2">
+                              <span className="h-1.5 w-1.5 animate-pulse rounded-full" style={{ backgroundColor: "var(--ink-muted)" }} />
+                              <span className="h-1.5 w-1.5 animate-pulse rounded-full" style={{ backgroundColor: "var(--ink-muted)", animationDelay: "150ms" }} />
+                              <span className="h-1.5 w-1.5 animate-pulse rounded-full" style={{ backgroundColor: "var(--ink-muted)", animationDelay: "300ms" }} />
+                            </div>
+                          ) : null}
+
+                          {m.inlineDishes && m.inlineDishes.length > 0 && (
+                            <div className="grid gap-2 pt-1 sm:grid-cols-3">
+                              {m.inlineDishes.map((d) => {
+                                const isAdded = addedId === d.id;
+                                return (
+                                  <div
+                                    key={d.id}
+                                    className="flex flex-col justify-between rounded-xl border p-3 transition-all duration-200 hover:border-white/25"
+                                    style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
+                                  >
+                                    <div>
+                                      <div className="flex items-center justify-between gap-1">
+                                        <VegMark type={d.vegType} jain={d.jainFriendly} />
+                                        <SpiceMeter level={d.spiceLevel} />
+                                      </div>
+                                      <p className="mt-2 line-clamp-2 text-xs font-bold leading-snug">{d.name}</p>
+                                      {d.restaurantName && (
+                                        <p className="mt-0.5 truncate text-[10px]" style={{ color: "var(--ink-muted)" }}>
+                                          {d.restaurantName}
+                                        </p>
+                                      )}
+                                    </div>
+                                    <div className="mt-3 flex items-center justify-between">
+                                      <span className="text-xs font-extrabold tabular-nums">₹{d.price}</span>
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleDirectAdd(d.id, d.name)}
+                                        className="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-bold transition-transform active:scale-95"
+                                        style={{
+                                          backgroundColor: isAdded ? "var(--chutney)" : "var(--surface-alt)",
+                                          color: isAdded ? "#0B1510" : "var(--ink)"
+                                        }}
+                                      >
+                                        {isAdded ? <><Check className="h-3 w-3" /> Added</> : <><Plus className="h-3 w-3" /> Add</>}
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+
+                          {m.toolTrace && m.toolTrace.length > 0 && (
+                            <div className="pt-0.5">
+                              <button
+                                type="button"
+                                onClick={() => setExpandedTrace((prev) => ({ ...prev, [m.id]: !prev[m.id] }))}
+                                className="inline-flex items-center gap-1.5 text-[11px] font-medium opacity-70 transition-opacity hover:opacity-100"
+                                style={{ color: "var(--ink-muted)" }}
+                              >
+                                <Wrench className="h-3 w-3" />
+                                {m.toolTrace.length} tool call{m.toolTrace.length === 1 ? "" : "s"}
+                                {m.toolTrace.some((t) => t.blockedByGate) && (
+                                  <span className="inline-flex items-center gap-0.5 font-semibold" style={{ color: "var(--chilli)" }}>
+                                    <ShieldBan className="h-3 w-3" /> Blocked
+                                  </span>
+                                )}
+                                {m.meta && <span>· {m.meta}</span>}
+                                {expandedTrace[m.id] ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                              </button>
+
+                              {expandedTrace[m.id] && (
+                                <ul
+                                  className="anim-msg mt-2 space-y-1.5 rounded-xl border p-3 text-[11px]"
+                                  style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
+                                >
+                                  {m.toolTrace.map((t, idx) => (
+                                    <li key={`${m.id}_${idx}`} className="font-mono">
+                                      <div className="flex items-center justify-between">
+                                        <span className="font-semibold" style={{ color: t.blockedByGate ? "var(--chilli)" : "var(--chutney)" }}>
+                                          {t.toolName} {t.blockedByGate ? "[BLOCKED]" : ""}
+                                        </span>
+                                        <span className="tabular-nums" style={{ color: "var(--ink-muted)" }}>{t.durationMs}ms</span>
+                                      </div>
+                                      <div className="truncate opacity-70" style={{ color: "var(--ink-muted)" }}>
+                                        {JSON.stringify(t.input)}
+                                      </div>
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                            </div>
+                          )}
+                        </div>
                       </div>
                     )}
+                  </div>
+                ))}
 
-                    {/* Assistant editorial prose */}
-                    {m.content ? (
-                      <div className="space-y-1 text-sm leading-relaxed">{renderFormattedText(m.content)}</div>
-                    ) : busy && m === messages[messages.length - 1] && (!m.streamingTools || m.streamingTools.length === 0) ? (
-                      <div className="flex items-center gap-1.5 py-1.5">
-                        <span className="h-1.5 w-1.5 animate-pulse rounded-full" style={{ backgroundColor: "var(--ink-muted)" }} />
-                        <span className="h-1.5 w-1.5 animate-pulse rounded-full" style={{ backgroundColor: "var(--ink-muted)", animationDelay: "150ms" }} />
-                        <span className="h-1.5 w-1.5 animate-pulse rounded-full" style={{ backgroundColor: "var(--ink-muted)", animationDelay: "300ms" }} />
-                      </div>
-                    ) : null}
-
-                    {/* Inline interactive Dish Cards extracted from real MCP get_menu output */}
-                    {m.inlineDishes && m.inlineDishes.length > 0 && (
-                      <div className="grid gap-2 pt-1 sm:grid-cols-3">
-                        {m.inlineDishes.map((d) => {
-                          const isAdded = addedId === d.id;
+                {placedOrder && (
+                  <div
+                    className="anim-msg rounded-2xl border p-4"
+                    style={{
+                      borderColor: placedOrder.status === "CANCELLED" ? "var(--chilli)" : "var(--chutney)",
+                      backgroundColor: "var(--surface)"
+                    }}
+                  >
+                    <div className="flex items-center justify-between text-xs font-bold">
+                      <span>Live kitchen tracker — {placedOrder.restaurantName}</span>
+                      <span style={{ color: placedOrder.status === "CANCELLED" ? "var(--chilli)" : "var(--chutney)" }}>
+                        {placedOrder.status.replaceAll("_", " ")}
+                      </span>
+                    </div>
+                    {placedOrder.status !== "CANCELLED" && (
+                      <div className="mt-3 grid grid-cols-5 gap-1.5">
+                        {ORDER_STEPS.map((st, idx) => {
+                          const active = idx <= ORDER_STEPS.indexOf(placedOrder.status as (typeof ORDER_STEPS)[number]);
                           return (
-                            <div
-                              key={d.id}
-                              className="flex flex-col justify-between rounded-xl border p-3 transition-all duration-200 hover:border-[var(--marigold)]"
-                              style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
-                            >
-                              <div>
-                                <div className="flex items-center justify-between gap-1">
-                                  <VegMark type={d.vegType} jain={d.jainFriendly} />
-                                  <SpiceMeter level={d.spiceLevel} />
-                                </div>
-                                <p className="mt-2 line-clamp-2 text-xs font-bold leading-snug">{d.name}</p>
-                                {d.restaurantName && (
-                                  <p className="mt-0.5 truncate text-[10px]" style={{ color: "var(--ink-muted)" }}>
-                                    {d.restaurantName}
-                                  </p>
-                                )}
-                              </div>
-                              <div className="mt-3 flex items-center justify-between">
-                                <span className="text-xs font-extrabold tabular-nums">₹{d.price}</span>
-                                <button
-                                  type="button"
-                                  onClick={() => void handleDirectAdd(d.id, d.name)}
-                                  className="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-bold transition-transform active:scale-95"
-                                  style={{
-                                    backgroundColor: isAdded ? "var(--chutney)" : "var(--surface-alt)",
-                                    color: isAdded ? "#FFFFFF" : "var(--ink)"
-                                  }}
-                                >
-                                  {isAdded ? <><Check className="h-3 w-3" /> Added</> : <><Plus className="h-3 w-3" /> Add</>}
-                                </button>
-                              </div>
+                            <div key={st} className="space-y-1">
+                              <div className="h-1.5 rounded-full transition-colors duration-500" style={{ backgroundColor: active ? "var(--chutney)" : "var(--surface-alt)" }} />
+                              <p className="truncate text-[9px] font-medium" style={{ color: active ? "var(--ink)" : "var(--ink-muted)" }}>
+                                {st.replaceAll("_", " ")}
+                              </p>
                             </div>
                           );
                         })}
                       </div>
                     )}
-
-                    {/* Collapsible MCP Tool Trace */}
-                    {m.toolTrace && m.toolTrace.length > 0 && (
-                      <div className="pt-0.5">
-                        <button
-                          type="button"
-                          onClick={() => setExpandedTrace((prev) => ({ ...prev, [m.id]: !prev[m.id] }))}
-                          className="inline-flex items-center gap-1.5 text-[11px] font-medium transition-opacity hover:opacity-100 opacity-75"
-                          style={{ color: "var(--ink-muted)" }}
-                        >
-                          <Wrench className="h-3 w-3" />
-                          {m.toolTrace.length} tool call{m.toolTrace.length === 1 ? "" : "s"}
-                          {m.toolTrace.some((t) => t.blockedByGate) && (
-                            <span className="inline-flex items-center gap-0.5 font-semibold" style={{ color: "var(--chilli)" }}>
-                              <ShieldBan className="h-3 w-3" /> Blocked
-                            </span>
-                          )}
-                          {m.meta && <span>· {m.meta}</span>}
-                          {expandedTrace[m.id] ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-                        </button>
-
-                        {expandedTrace[m.id] && (
-                          <ul
-                            className="anim-msg mt-2 space-y-1.5 rounded-xl border p-3 text-[11px]"
-                            style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
-                          >
-                            {m.toolTrace.map((t, idx) => (
-                              <li key={`${m.id}_${idx}`} className="font-mono">
-                                <div className="flex items-center justify-between">
-                                  <span className="font-semibold" style={{ color: t.blockedByGate ? "var(--chilli)" : "var(--chutney)" }}>
-                                    {t.toolName} {t.blockedByGate ? "[BLOCKED]" : ""}
-                                  </span>
-                                  <span className="tabular-nums" style={{ color: "var(--ink-muted)" }}>{t.durationMs}ms</span>
-                                </div>
-                                <div className="truncate opacity-70" style={{ color: "var(--ink-muted)" }}>
-                                  {JSON.stringify(t.input)}
-                                </div>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
-                    )}
                   </div>
-                </div>
-              )}
-            </div>
-          ))}
-
-          {/* Live kitchen tracker pushed over SSE */}
-          {placedOrder && (
-            <div
-              className="anim-msg rounded-2xl border p-4"
-              style={{
-                borderColor: placedOrder.status === "CANCELLED" ? "var(--chilli)" : "var(--chutney)",
-                backgroundColor: "var(--surface)"
-              }}
-            >
-              <div className="flex items-center justify-between text-xs font-bold">
-                <span>Live kitchen tracker — {placedOrder.restaurantName}</span>
-                <span style={{ color: placedOrder.status === "CANCELLED" ? "var(--chilli)" : "var(--chutney)" }}>
-                  {placedOrder.status.replaceAll("_", " ")}
-                </span>
+                )}
               </div>
-              {placedOrder.status !== "CANCELLED" && (
-                <div className="mt-3 grid grid-cols-5 gap-1.5">
-                  {ORDER_STEPS.map((st, idx) => {
-                    const active = idx <= ORDER_STEPS.indexOf(placedOrder.status as (typeof ORDER_STEPS)[number]);
-                    return (
-                      <div key={st} className="space-y-1">
-                        <div
-                          className="h-1.5 rounded-full transition-colors duration-500"
-                          style={{ backgroundColor: active ? "var(--chutney)" : "var(--surface-alt)" }}
-                        />
-                        <p className="truncate text-[9px] font-medium" style={{ color: active ? "var(--ink)" : "var(--ink-muted)" }}>
-                          {st.replaceAll("_", " ")}
-                        </p>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
+            )}
+          </div>
+
+          {error && (
+            <div
+              role="alert"
+              className="mb-2 rounded-xl border px-3.5 py-2 text-xs font-medium"
+              style={{ borderColor: "var(--chilli)", color: "var(--chilli)", backgroundColor: "color-mix(in srgb, var(--chilli) 8%, transparent)" }}
+            >
+              {error}
             </div>
           )}
-        </div>
 
-        {error && (
-          <div
-            role="alert"
-            className="mb-2 rounded-xl border px-3.5 py-2 text-xs font-medium"
-            style={{ borderColor: "var(--chilli)", color: "var(--chilli)", backgroundColor: "color-mix(in srgb, var(--chilli) 8%, transparent)" }}
-          >
-            {error}
-          </div>
-        )}
+          {/* Floating "Try voice mode" pill + Glowing Capsule Composer (matches Image 1!) */}
+          <div className="space-y-2.5 pt-1">
+            {voiceSupported && messages.length === 0 && (
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  onClick={toggleVoiceInput}
+                  className="inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors hover:border-white/30"
+                  style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
+                >
+                  <AudioLines className="h-3.5 w-3.5" style={{ color: listening ? "var(--chilli)" : "var(--marigold)" }} />
+                  <span>{listening ? "Listening…" : "Try voice mode"}</span>
+                  <span
+                    className="rounded-full px-1.5 py-0.5 text-[10px] font-bold"
+                    style={{ backgroundColor: "color-mix(in srgb, var(--marigold) 18%, transparent)", color: "var(--marigold)" }}
+                  >
+                    Live
+                  </span>
+                </button>
+              </div>
+            )}
 
-        {/* Sleek floating composer */}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void sendTurn(input);
-          }}
-          className="flex items-center gap-2 rounded-2xl border p-2 shadow-sm transition-all focus-within:border-[var(--marigold)]"
-          style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
-        >
-          {voiceSupported && (
-            <button
-              type="button"
-              onClick={toggleVoiceInput}
-              aria-label={listening ? "Stop voice input" : "Start voice input"}
-              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-colors"
-              style={{
-                backgroundColor: listening ? "color-mix(in srgb, var(--chilli) 14%, transparent)" : "transparent",
-                color: listening ? "var(--chilli)" : "var(--ink-muted)"
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void sendTurn(input);
               }}
+              className="composer-glow flex items-center gap-2 rounded-full px-3 py-2"
+              style={{ backgroundColor: "rgba(22,22,26,0.9)" }}
             >
-              {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-            </button>
-          )}
-          <input
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder={listening ? "Listening…" : "Message Genie in English or Hinglish…"}
-            className="flex-1 bg-transparent px-2 py-2 text-sm outline-none"
-          />
-          <button
-            type="submit"
-            disabled={busy || !input.trim()}
-            aria-label="Send message"
-            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-transform duration-150 hover:scale-105 active:scale-95 disabled:opacity-40"
-            style={{ backgroundColor: "var(--ink)", color: "var(--canvas)" }}
-          >
-            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-          </button>
-        </form>
-      </section>
+              <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center" style={{ color: "var(--marigold)" }}>
+                <Sparkles className="h-4 w-4" />
+              </span>
 
-      {/* Right: Desktop Safety Receipt (never clipped!) */}
-      <div className="hidden lg:col-span-4 lg:block">
-        <div className="sticky top-20">
-          <SafetyReceipt {...receiptProps} />
+              <input
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                placeholder={listening ? "Listening…" : "Message Genie in English or Hinglish…"}
+                className="flex-1 bg-transparent py-1.5 text-sm outline-none placeholder:text-white/40"
+              />
+
+              {voiceSupported && (
+                <button
+                  type="button"
+                  onClick={toggleVoiceInput}
+                  aria-label={listening ? "Stop voice input" : "Start voice input"}
+                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition-colors"
+                  style={{
+                    borderColor: listening ? "var(--chilli)" : "var(--border)",
+                    color: listening ? "var(--chilli)" : "var(--ink-muted)"
+                  }}
+                >
+                  {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                </button>
+              )}
+
+              <button
+                type="submit"
+                disabled={busy || !input.trim()}
+                aria-label="Send message"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-transform duration-150 hover:scale-105 active:scale-95 disabled:opacity-40"
+                style={{ backgroundColor: "var(--ink)", color: "var(--canvas)" }}
+              >
+                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+              </button>
+            </form>
+          </div>
+        </section>
+
+        {/* Right: Image 1 Safety Receipt Card */}
+        <div className="hidden lg:col-span-4 lg:flex lg:items-center">
+          <div className="w-full">
+            <SafetyReceipt {...receiptProps} />
+          </div>
         </div>
       </div>
 
@@ -917,9 +949,8 @@ export default function ChatPage() {
         <span className="tabular-nums">₹{cart?.total ?? 0}</span>
       </button>
 
-      {/* Mobile bottom sheet */}
       {sheetOpen && (
-        <div className="fixed inset-0 z-50 flex items-end bg-black/60 backdrop-blur-xs lg:hidden">
+        <div className="fixed inset-0 z-50 flex items-end bg-black/65 backdrop-blur-xs lg:hidden">
           <div className="max-h-[85vh] w-full overflow-y-auto rounded-t-2xl p-4" style={{ backgroundColor: "var(--canvas)" }}>
             <div className="mb-3 flex items-center justify-between">
               <span className="font-display text-base font-bold">Safety Receipt</span>
