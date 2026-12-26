@@ -40,7 +40,6 @@ export default function OrdersPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router]);
 
-  // Subscribe to SSE live updates for any active (non-final) orders
   const activeIdsKey = orders
     .filter((o) => o.status !== "DELIVERED" && o.status !== "CANCELLED")
     .map((o) => o.id)
@@ -80,7 +79,7 @@ export default function OrdersPage() {
             }
           }
         } catch {
-          // Aborted cleanly on unmount
+          // aborted cleanly
         }
       })();
       return controller;
@@ -101,42 +100,44 @@ export default function OrdersPage() {
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-8">
-      <div className="mb-6 flex items-center justify-between">
+      <div className="anim-reveal mb-7 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="font-display text-3xl font-bold">Orders</h1>
-          <p className="flex items-center gap-2 text-sm" style={{ color: "var(--ink-muted)" }}>
-            Status derives from persisted timestamps
+          <p className="inline-flex items-center gap-2 text-xs font-medium" style={{ color: "var(--ink-muted)" }}>
+            Clock-derived lifecycle over SSE
             {liveCount > 0 && (
               <span className="inline-flex items-center gap-1 font-semibold" style={{ color: "var(--chutney)" }}>
                 <Radio className="h-3.5 w-3.5 animate-pulse" /> {liveCount} live
               </span>
             )}
           </p>
+          <h1 className="mt-1.5 font-display text-3xl font-extrabold tracking-tight md:text-4xl">Orders</h1>
         </div>
         <button
           type="button"
           onClick={() => void loadOrders()}
-          className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold"
-          style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
+          className="glass-card inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold transition-transform hover:-translate-y-0.5"
         >
           <RefreshCw className="h-3.5 w-3.5" /> Refresh
         </button>
       </div>
 
       {error && (
-        <div className="mb-4 rounded-lg border px-3 py-2 text-xs font-medium" style={{ borderColor: "var(--chilli)", color: "var(--chilli)" }}>
+        <div className="mb-4 rounded-xl border px-3.5 py-2.5 text-xs font-medium" style={{ borderColor: "var(--chilli)", color: "var(--chilli)", backgroundColor: "color-mix(in srgb, var(--chilli) 8%, transparent)" }}>
           {error}
         </div>
       )}
 
       {loading ? (
-        <div className="h-32 animate-pulse rounded-xl" style={{ backgroundColor: "var(--surface-alt)" }} />
+        <div className="glass-card h-36 animate-pulse rounded-2xl opacity-50" />
       ) : orders.length === 0 ? (
-        <div className="rounded-xl border p-8 text-center" style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}>
-          <p className="text-sm font-medium">No orders yet</p>
+        <div className="glass-card rounded-2xl p-12 text-center">
+          <p className="font-display text-lg font-bold">No orders yet</p>
+          <p className="mt-1 text-xs" style={{ color: "var(--ink-muted)" }}>
+            Ask Genie for a safe pick and watch your live kitchen ticker appear right here.
+          </p>
           <Link
             href="/chat"
-            className="mt-3 inline-block rounded-xl px-4 py-2 text-xs font-semibold transition-opacity hover:opacity-90"
+            className="mt-5 inline-block rounded-full px-5 py-2.5 text-xs font-semibold transition-transform hover:-translate-y-0.5"
             style={{ backgroundColor: "var(--ink)", color: "var(--canvas)" }}
           >
             Order with Genie
@@ -147,21 +148,17 @@ export default function OrdersPage() {
           {orders.map((order) => {
             const stepIdx = STEPS.indexOf(order.status as (typeof STEPS)[number]);
             return (
-              <article
-                key={order.id}
-                className="rounded-xl border p-5"
-                style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
-              >
-                <div className="flex flex-wrap items-start justify-between gap-2">
+              <article key={order.id} className="glass-card rounded-2xl p-6">
+                <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <p className="font-display text-lg font-bold">{order.restaurantName}</p>
-                    <p className="text-xs tabular-nums" style={{ color: "var(--ink-muted)" }}>
-                      {order.id} — {order.address}
+                    <p className="font-display text-xl font-bold">{order.restaurantName}</p>
+                    <p className="mt-0.5 text-xs tabular-nums" style={{ color: "var(--ink-muted)" }}>
+                      {order.id} · {order.address}
                     </p>
                   </div>
                   <div className="text-right">
                     <span
-                      className="rounded-full px-2.5 py-1 text-xs font-bold"
+                      className="rounded-full px-3 py-1 text-[11px] font-bold"
                       style={{
                         backgroundColor:
                           order.status === "CANCELLED"
@@ -172,19 +169,19 @@ export default function OrdersPage() {
                     >
                       {order.status.replaceAll("_", " ")}
                     </span>
-                    <p className="mt-1 font-display text-lg font-bold tabular-nums">₹{order.total}</p>
+                    <p className="mt-1.5 font-display text-2xl font-extrabold tabular-nums">₹{order.total}</p>
                   </div>
                 </div>
 
                 {order.status !== "CANCELLED" && (
-                  <div className="mt-4 grid grid-cols-5 gap-1.5">
+                  <div className="mt-5 grid grid-cols-5 gap-2">
                     {STEPS.map((step, i) => {
                       const done = i <= stepIdx;
                       return (
-                        <div key={step} className="space-y-1">
+                        <div key={step} className="space-y-1.5">
                           <div
-                            className="h-1.5 rounded-full"
-                            style={{ backgroundColor: done ? "var(--chutney)" : "var(--surface-alt)" }}
+                            className="h-1.5 rounded-full transition-colors duration-500"
+                            style={{ backgroundColor: done ? "var(--chutney)" : "rgba(255,255,255,0.09)" }}
                           />
                           <p className="truncate text-[10px] font-medium" style={{ color: done ? "var(--ink)" : "var(--ink-muted)" }}>
                             {done && <CheckCircle2 className="mr-0.5 inline h-2.5 w-2.5" style={{ color: "var(--chutney)" }} />}
@@ -196,11 +193,11 @@ export default function OrdersPage() {
                   </div>
                 )}
 
-                <ul className="mt-4 space-y-1 border-t pt-3 text-xs tabular-nums" style={{ borderColor: "var(--border)" }}>
+                <ul className="mt-5 space-y-1.5 border-t pt-4 text-xs tabular-nums" style={{ borderColor: "var(--border-subtle)" }}>
                   {order.items.map((item) => (
                     <li key={`${order.id}_${item.dishId}`} className="flex justify-between">
-                      <span>{item.quantity}× {item.dishName}</span>
-                      <span>₹{item.lineTotal}</span>
+                      <span style={{ color: "var(--ink-muted)" }}>{item.quantity}× {item.dishName}</span>
+                      <span className="font-semibold">₹{item.lineTotal}</span>
                     </li>
                   ))}
                 </ul>
@@ -210,7 +207,7 @@ export default function OrdersPage() {
                     <button
                       type="button"
                       onClick={() => void handleCancel(order.id)}
-                      className="rounded-lg border px-3 py-1.5 text-xs font-semibold"
+                      className="rounded-full border px-4 py-1.5 text-xs font-semibold transition-colors hover:opacity-90"
                       style={{ borderColor: "var(--chilli)", color: "var(--chilli)" }}
                     >
                       Cancel order

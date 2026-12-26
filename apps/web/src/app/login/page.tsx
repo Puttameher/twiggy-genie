@@ -53,10 +53,7 @@ export default function LoginPage() {
 
   return (
     <div className="mx-auto max-w-md px-4 py-14">
-      <div
-        className="rounded-xl border p-6 shadow-sm"
-        style={{ backgroundColor: "var(--surface)", borderColor: "var(--border)" }}
-      >
+      <div className="glass-card rounded-2xl p-7">
         <div className="mb-6 grid grid-cols-2 gap-1 rounded-lg p-1" style={{ backgroundColor: "var(--surface-alt)" }}>
           {(["login", "signup"] as const).map((m) => (
             <button

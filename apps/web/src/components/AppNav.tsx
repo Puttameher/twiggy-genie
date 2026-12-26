@@ -52,7 +52,9 @@ export function AppNav() {
   }
 
   return (
-    <header className="sticky top-0 z-40 px-4 pt-3 pb-2">
+    <>
+      <div className="app-ambient" aria-hidden="true" />
+      <header className="sticky top-0 z-40 px-4 pt-3 pb-2">
       <div
         className="mx-auto flex h-12 max-w-6xl items-center justify-between rounded-2xl border px-3.5 shadow-lg shadow-black/20 glass-panel"
         style={{ borderColor: "var(--border)" }}
@@ -138,6 +140,7 @@ export function AppNav() {
           })}
         </nav>
       )}
-    </header>
+      </header>
+    </>
   );
 }

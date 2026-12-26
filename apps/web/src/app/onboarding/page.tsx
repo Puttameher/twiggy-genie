@@ -71,10 +71,7 @@ export default function OnboardingPage() {
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-10">
-      <div
-        className="rounded-xl border p-6 shadow-sm"
-        style={{ backgroundColor: "var(--surface)", borderColor: "var(--border)" }}
-      >
+      <div className="glass-card rounded-2xl p-7">
         <p className="text-[11px] font-semibold uppercase tracking-[0.16em]" style={{ color: "var(--chutney)" }}>
           Step 2 of 2
         </p>

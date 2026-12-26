@@ -87,7 +87,7 @@ export default function ConnectPage() {
       </div>
 
       {/* Create Token */}
-      <section className="rounded-xl border p-5 space-y-3" style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}>
+      <section className="glass-card rounded-2xl p-6 space-y-3">
         <h2 className="font-display text-lg font-bold">1. Issue a bearer token</h2>
         <div className="flex flex-wrap gap-2">
           <input
@@ -133,7 +133,7 @@ export default function ConnectPage() {
       </section>
 
       {/* Config */}
-      <section className="rounded-xl border p-5 space-y-3" style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}>
+      <section className="glass-card rounded-2xl p-6 space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="font-display text-lg font-bold">2. Paste MCP configuration</h2>
           <button
@@ -155,7 +155,7 @@ export default function ConnectPage() {
       </section>
 
       {/* Active tokens */}
-      <section className="rounded-xl border p-5 space-y-3" style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}>
+      <section className="glass-card rounded-2xl p-6 space-y-3">
         <h2 className="font-display text-lg font-bold">Active tokens</h2>
         {tokens.length === 0 ? (
           <p className="text-xs" style={{ color: "var(--ink-muted)" }}>No tokens yet.</p>

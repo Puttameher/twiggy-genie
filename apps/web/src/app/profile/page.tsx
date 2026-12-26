@@ -279,8 +279,7 @@ export default function ProfilePage() {
       {/* Manual form */}
       <form
         onSubmit={handleSave}
-        className="space-y-5 rounded-2xl border p-6"
-        style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
+        className="glass-card space-y-5 rounded-2xl p-6"
       >
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
