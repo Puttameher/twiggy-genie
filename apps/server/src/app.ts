@@ -17,6 +17,12 @@ import {
 import { CommerceError } from "./lib/errors.js";
 import { createUserMcpServer } from "./mcp/server.js";
 import { runGenieTurn, streamGenieTurn } from "./agent/genieAgent.js";
+import {
+  ContextEngineStore,
+  extractMemoriesFromChat,
+  formatContextPromptBlock,
+  partitionContextWindow
+} from "./agent/contextEngine.js";
 import type { TurnGateState } from "./agent/confirmationGate.js";
 import type { CommerceService } from "./services/commerceService.js";
 
@@ -41,8 +47,10 @@ export function createApp(
     appOrigin?: string;
     authRateLimitMax?: number;
     evalRateLimitMax?: number;
+    contextStore?: ContextEngineStore;
   } = {}
 ) {
+  const contextStore = options.contextStore;
   const app = express();
   app.set("trust proxy", 1);
 
@@ -315,6 +323,34 @@ export function createApp(
       const parsed = placeOrderInputSchema.parse(req.body);
       const order = await service.placeOrder(req.user!.id, parsed);
       clearGate(req.user!.id);
+
+      // Tier 3 (pgvector): derive long-term memory strictly from real placed orders
+      if (contextStore) {
+        const userId = req.user!.id;
+        void (async () => {
+          try {
+            await contextStore.upsertMemory({
+              userId,
+              factText: `Frequently orders from ${order.restaurantName}`,
+              category: "order_habit",
+              source: "order",
+              confidence: 0.9
+            });
+            for (const item of order.items.slice(0, 3)) {
+              await contextStore.upsertMemory({
+                userId,
+                factText: `Has ordered ${item.dishName} from ${order.restaurantName}`,
+                category: "order_habit",
+                source: "order",
+                confidence: 0.85
+              });
+            }
+          } catch (memErr) {
+            console.warn("[contextEngine] order memory upsert skipped:", memErr);
+          }
+        })();
+      }
+
       res.status(201).json(order);
     } catch (err) {
       next(err);
@@ -389,6 +425,67 @@ export function createApp(
     }
   });
 
+  // ---- 3-Tier Context Engine (Session History + pgvector Long-Term Memory) ----
+  app.get("/api/chat/session", requireAuth, async (req, res, next) => {
+    try {
+      if (!contextStore) {
+        res.json({ id: null, title: "Genie Chat", summary: { olderTurnsCount: 0 }, messages: [], memories: [] });
+        return;
+      }
+      const userId = req.user!.id;
+      const [session, memories] = await Promise.all([
+        contextStore.getOrCreateActiveSession(userId),
+        contextStore.listMemories(userId)
+      ]);
+      res.json({ ...session, memories });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post("/api/chat/reset", requireAuth, async (req, res, next) => {
+    try {
+      const userId = req.user!.id;
+      clearGate(userId);
+      if (!contextStore) {
+        res.json({ id: null, title: "Genie Chat", summary: { olderTurnsCount: 0 } });
+        return;
+      }
+      const fresh = await contextStore.createFreshSession(userId);
+      res.status(201).json(fresh);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get("/api/memories", requireAuth, async (req, res, next) => {
+    try {
+      if (!contextStore) {
+        res.json({ memories: [] });
+        return;
+      }
+      const memories = await contextStore.listMemories(req.user!.id);
+      res.json({ memories });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.delete("/api/memories/:id", requireAuth, async (req, res, next) => {
+    try {
+      if (!contextStore) {
+        throw new CommerceError("NOT_FOUND", "Memory store unavailable.", 404);
+      }
+      const ok = await contextStore.deleteMemory(req.user!.id, String(req.params.id));
+      if (!ok) {
+        throw new CommerceError("NOT_FOUND", "Memory not found.", 404);
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   // ---- Genie Agent ----
   const chatRequestSchema = z.object({
     messages: z
@@ -409,6 +506,128 @@ export function createApp(
       .optional(),
     resetGate: z.boolean().optional()
   });
+
+  async function prepareContextForTurn(
+    userId: string,
+    incomingMessages: Array<{ role: "user" | "assistant"; content: string }>
+  ) {
+    const lastUserText =
+      [...incomingMessages].reverse().find((m) => m.role === "user")?.content ?? "";
+
+    if (!contextStore) {
+      return {
+        session: null,
+        lastUserText,
+        hotWindow: incomingMessages.map((m) => ({ role: m.role, content: m.content })),
+        summary: { olderTurnsCount: 0 },
+        relevantMemories: [],
+        extraContextBlock: undefined as string | undefined
+      };
+    }
+
+    const session = await contextStore.getOrCreateActiveSession(userId);
+
+    // Extract soft preferences from the user's latest message into pgvector
+    if (lastUserText.trim()) {
+      const extracted = extractMemoriesFromChat(lastUserText);
+      await Promise.all(
+        extracted.map((m) =>
+          contextStore
+            .upsertMemory({
+              userId,
+              factText: m.factText,
+              category: m.category,
+              source: "chat",
+              confidence: 0.78
+            })
+            .catch((err) => console.warn("[contextEngine] memory upsert skipped:", err))
+        )
+      );
+      await contextStore.saveMessage({
+        sessionId: session.id,
+        userId,
+        role: "user",
+        content: lastUserText
+      });
+    }
+
+    const combinedHistory = [
+      ...session.messages.map((m) => ({
+        role: m.role,
+        content: m.content,
+        toolTrace: m.toolTrace
+      })),
+      ...(lastUserText.trim()
+        ? [{ role: "user" as const, content: lastUserText, toolTrace: [] }]
+        : [])
+    ];
+
+    const { hotWindow, summary } = partitionContextWindow(combinedHistory, session.summary);
+    const relevantMemories = lastUserText.trim()
+      ? await contextStore.searchRelevantMemories(userId, lastUserText, 3).catch(() => [])
+      : [];
+    const block = formatContextPromptBlock(summary, relevantMemories);
+
+    return {
+      session,
+      lastUserText,
+      hotWindow,
+      summary,
+      relevantMemories,
+      extraContextBlock: block || undefined
+    };
+  }
+
+  async function finalizeContextAfterTurn(
+    userId: string,
+    prepared: Awaited<ReturnType<typeof prepareContextForTurn>>,
+    result: { text: string; toolTrace: unknown[]; modelId: string; latencyMs: number }
+  ) {
+    if (!contextStore || !prepared.session) {
+      return {
+        sessionId: null,
+        summary: prepared.summary,
+        memoriesUsed: 0
+      };
+    }
+
+    await contextStore.saveMessage({
+      sessionId: prepared.session.id,
+      userId,
+      role: "assistant",
+      content: result.text,
+      toolTrace: result.toolTrace as never,
+      modelId: result.modelId,
+      latencyMs: result.latencyMs
+    });
+
+    const allAfterTurn = [
+      ...prepared.session.messages.map((m) => ({
+        role: m.role,
+        content: m.content,
+        toolTrace: m.toolTrace
+      })),
+      ...(prepared.lastUserText.trim()
+        ? [{ role: "user" as const, content: prepared.lastUserText, toolTrace: [] }]
+        : []),
+      {
+        role: "assistant" as const,
+        content: result.text,
+        toolTrace: result.toolTrace as never
+      }
+    ];
+    const { summary: updatedSummary } = partitionContextWindow(
+      allAfterTurn,
+      prepared.session.summary
+    );
+    await contextStore.updateSessionSummary(prepared.session.id, updatedSummary);
+
+    return {
+      sessionId: prepared.session.id,
+      summary: updatedSummary,
+      memoriesUsed: prepared.relevantMemories.length
+    };
+  }
 
   app.post("/api/agent/chat", requireAuth, agentLimiter, async (req, res, next) => {
     try {
@@ -432,18 +651,19 @@ export function createApp(
         process.env.MCP_SERVER_URL?.trim() ||
         `http://127.0.0.1:${process.env.PORT ?? "4000"}/mcp`;
 
+      const prepared = await prepareContextForTurn(userId, parsed.messages);
+
       const result = await runGenieTurn({
         mcpUrl,
         bearerToken: token,
         user: req.user!,
-        messages: parsed.messages.map((m) => ({
-          role: m.role,
-          content: m.content
-        })),
+        messages: prepared.hotWindow,
+        extraContextBlock: prepared.extraContextBlock,
         priorGateState,
         signals: parsed.signals
       });
 
+      const contextMeta = await finalizeContextAfterTurn(userId, prepared, result);
       agentGateStates.set(userId, result.gateState);
       const cart = await service.viewCart(userId);
       res.json({
@@ -454,14 +674,15 @@ export function createApp(
         provider: result.provider,
         modelId: result.modelId,
         latencyMs: result.latencyMs,
-        cart
+        cart,
+        contextMeta
       });
     } catch (err) {
       next(err);
     }
   });
 
-  // G1: True SSE streaming Genie chat (live tool calls + text deltas + final cart)
+  // G1: True SSE streaming Genie chat (live tool calls + text deltas + final cart + contextMeta)
   app.post("/api/agent/stream", requireAuth, agentLimiter, async (req, res) => {
     let parsed: z.infer<typeof chatRequestSchema>;
     try {
@@ -502,12 +723,15 @@ export function createApp(
     };
 
     try {
+      const prepared = await prepareContextForTurn(userId, parsed.messages);
+
       const result = await streamGenieTurn(
         {
           mcpUrl,
           bearerToken: token,
           user: req.user!,
-          messages: parsed.messages.map((m) => ({ role: m.role, content: m.content })),
+          messages: prepared.hotWindow,
+          extraContextBlock: prepared.extraContextBlock,
           priorGateState,
           signals: parsed.signals
         },
@@ -518,9 +742,10 @@ export function createApp(
         }
       );
 
+      const contextMeta = await finalizeContextAfterTurn(userId, prepared, result);
       agentGateStates.set(userId, result.gateState);
       const cart = await service.viewCart(userId);
-      writeEvent("done", { ...result, cart });
+      writeEvent("done", { ...result, cart, contextMeta });
     } catch (err) {
       const code = err instanceof CommerceError ? err.code : "AGENT_ERROR";
       const message =

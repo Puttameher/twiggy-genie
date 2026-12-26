@@ -142,3 +142,19 @@ On the first passing live run (Intent #5: *"order 10 paneer biryanis for the off
 
 ### Remaining honest limitation
 10 of the 25 rows returned HTTP 500 during the local run due to transient local DNS (`ENOTFOUND` resolving Neon) and Groq free-tier tokens-per-minute throttling when multi-step tool calls re-send full 25-dish menus. Moving the server to Render (stable cloud DNS) and keeping tool results compact eliminates the DNS issue and cuts token usage.
+
+---
+
+## 3-Tier LLM Context Engine (Neon Postgres + `pgvector`)
+
+### Why we built it
+Sending the entire raw chat history on every turn wastes Groq tokens, increases latency, and forgets user preferences once a user refreshes or starts a new session. At the same time, stuffing untrusted guesses into prompts would violate our safety principle.
+
+### What we built
+1. **Tier 1 — Hot Window (`chat_messages`):** Persists every chat turn in Postgres and sends only the last **6 messages** verbatim to the LLM. Page refreshes hydrate the full conversation from `GET /api/chat/session`, and *"make it two"* / *"the second one"* stay crisp.
+2. **Tier 2 — Rolling Session Summary (`chat_sessions.summary_json`):** Once a conversation exceeds 6 messages, older turns compress into a tiny structured JSON state (`lastRestaurantId`, `lastRestaurantName`, `lastDishesShown`, `activeMood`, `sessionBudget`, `olderTurnsCount`). This keeps prompt size bounded on long chats.
+3. **Tier 3 — Cross-Session Long-Term Memory (`user_memories`, `pgvector` `vector(64)`):**
+   - Derived from real placed orders (`POST /api/orders`) and explicit preferences in chat (e.g. *"I love spicy biryani"*, *"hate mushroom"*).
+   - Uses a deterministic 64-dim word + character-trigram feature-hash embedding stored in Neon Postgres `pgvector` (`0.8.7`) and queried with cosine distance (`<=>`) — zero external embedding API cost or 429 failures.
+   - Only the **top 3 relevant memories** are injected into the system prompt as soft hints. The **Safety Kernel** always hard-blocks unsafe dishes regardless of memory.
+4. **UI transparency:** `/chat` shows a live `T1·T2·T3` context badge and a **New chat** button (`POST /api/chat/reset`) that clears the session while preserving long-term memories. `/profile` shows every stored memory with one-click delete (`DELETE /api/memories/:id`).

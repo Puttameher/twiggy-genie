@@ -35,6 +35,25 @@ flowchart LR
 6. **Clock-derived order lifecycle:**
    - Persists scheduled timestamps (`placed_at`, `accepted_at`, `preparing_at`, `out_for_delivery_at`, `delivered_at`) scaled by `DEMO_ORDER_SPEED`. Status is computed from the clock. Cancellation is allowed only before `PREPARING`.
 
+## 3-Tier LLM Context Engine (Neon Postgres + `pgvector`)
+
+```mermaid
+flowchart TB
+  Msg["Incoming User Turn"] --> T1["Tier 1: Hot Window (last 6 messages verbatim, chat_messages)"]
+  Msg --> T2["Tier 2: Rolling Session Summary (structured JSON <100 tokens, chat_sessions)"]
+  Msg --> T3["Tier 3: Long-Term Memory (top 3 pgvector <=> matches, user_memories)"]
+  T1 --> Prompt["Genie System Prompt + Context Block"]
+  T2 --> Prompt
+  T3 --> Prompt
+  Prompt --> LLM["Groq Model Chain (gpt-oss-20b -> qwen3.8-27b -> gpt-oss-120b)"]
+  LLM --> MCP["POST /mcp (10 tools)"]
+  MCP --> Kernel["Safety Kernel (always overrides memory hints)"]
+```
+
+- **Tier 1 (Hot Window):** Keeps the last 6 messages verbatim in `chat_messages` so refreshes never lose context and multi-turn edits (*"make it two"*, *"the second one"*, *"remove that"*) resolve accurately.
+- **Tier 2 (Rolling Session Summary):** When a session grows past 6 messages, older turns are compressed into a compact JSON state (`lastRestaurantId`, `lastRestaurantName`, `lastDishesShown`, `activeMood`, `sessionBudget`, `olderTurnsCount`) inside `chat_sessions.summary_json`.
+- **Tier 3 (Cross-Session Long-Term Memory):** Real placed orders (`POST /api/orders`) and explicit chat preferences are embedded with a deterministic 64-dim unit-normalized feature hash (zero external embedding latency/429s) into a real Neon `pgvector` `vector(64)` column and retrieved via cosine distance (`<=>`). Memories are injected strictly as soft hints and can be inspected/deleted on `/profile`.
+
 ## ETA Assumptions
 
 - Straight-line Haversine distance × `1.25` road winding factor
