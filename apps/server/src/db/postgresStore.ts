@@ -47,6 +47,10 @@ function mapCart(row: typeof carts.$inferSelect): StoredCart {
 }
 
 export class PostgresCommerceStore implements CommerceStore {
+  private restaurantsCache: { rows: StoredRestaurant[]; expiresAt: number } | null = null;
+  private dishesCache: { rows: StoredDish[]; expiresAt: number } | null = null;
+  private static readonly CATALOG_TTL_MS = 60_000;
+
   constructor(private readonly db: TwiggyDb) {}
 
   async createUser(user: StoredUser): Promise<StoredUser> {
@@ -139,10 +143,19 @@ export class PostgresCommerceStore implements CommerceStore {
   }
 
   async listRestaurants(): Promise<StoredRestaurant[]> {
-    return this.db.select().from(restaurants);
+    const now = Date.now();
+    if (this.restaurantsCache && now < this.restaurantsCache.expiresAt) {
+      return this.restaurantsCache.rows;
+    }
+    const rows = await this.db.select().from(restaurants);
+    this.restaurantsCache = { rows, expiresAt: now + PostgresCommerceStore.CATALOG_TTL_MS };
+    return rows;
   }
 
   async getRestaurantById(id: string): Promise<StoredRestaurant | null> {
+    if (this.restaurantsCache && Date.now() < this.restaurantsCache.expiresAt) {
+      return this.restaurantsCache.rows.find((r) => r.id === id) ?? null;
+    }
     const [row] = await this.db
       .select()
       .from(restaurants)
@@ -152,6 +165,9 @@ export class PostgresCommerceStore implements CommerceStore {
   }
 
   async listDishesByRestaurant(restaurantId: string): Promise<StoredDish[]> {
+    if (this.dishesCache && Date.now() < this.dishesCache.expiresAt) {
+      return this.dishesCache.rows.filter((d) => d.restaurantId === restaurantId);
+    }
     const rows = await this.db
       .select()
       .from(dishes)
@@ -160,11 +176,19 @@ export class PostgresCommerceStore implements CommerceStore {
   }
 
   async listAllDishes(): Promise<StoredDish[]> {
-    const rows = await this.db.select().from(dishes);
-    return rows.map(mapDish);
+    const now = Date.now();
+    if (this.dishesCache && now < this.dishesCache.expiresAt) {
+      return this.dishesCache.rows;
+    }
+    const rows = (await this.db.select().from(dishes)).map(mapDish);
+    this.dishesCache = { rows, expiresAt: now + PostgresCommerceStore.CATALOG_TTL_MS };
+    return rows;
   }
 
   async getDishById(id: string): Promise<StoredDish | null> {
+    if (this.dishesCache && Date.now() < this.dishesCache.expiresAt) {
+      return this.dishesCache.rows.find((d) => d.id === id) ?? null;
+    }
     const [row] = await this.db.select().from(dishes).where(eq(dishes.id, id)).limit(1);
     return row ? mapDish(row) : null;
   }

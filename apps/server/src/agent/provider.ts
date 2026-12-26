@@ -14,7 +14,7 @@ export interface ResolvedModel {
 
 const DEFAULT_MODELS: Record<LlmProvider, string> = {
   gemini: "gemini-2.5-flash",
-  groq: "llama-3.3-70b-versatile",
+  groq: "openai/gpt-oss-120b",
   openrouter: "google/gemini-2.5-flash"
 };
 
