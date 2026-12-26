@@ -62,6 +62,54 @@ interface SuggestionItem {
 
 const ORDER_STEPS = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"] as const;
 
+function getIstGreeting(): { prefix: string; accent: string; suffix: string; quote: string } {
+  const hourStr = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    hour12: false
+  }).format(new Date());
+  const h = Number(hourStr) === 24 ? 0 : Number(hourStr);
+
+  if (h >= 5 && h < 12) {
+    return {
+      prefix: "Good morning — what's",
+      accent: "fresh",
+      suffix: "today?",
+      quote: "Crisp dosas, healthy bowls, and breakfast picks screened for your safety."
+    };
+  }
+  if (h >= 12 && h < 17) {
+    return {
+      prefix: "What sounds right for",
+      accent: "lunch",
+      suffix: "today?",
+      quote: "Balanced meals and fast midday deliveries checked against your budget."
+    };
+  }
+  if (h >= 17 && h < 20) {
+    return {
+      prefix: "Ready for",
+      accent: "evening",
+      suffix: "snacks?",
+      quote: "Chai-time favourites and light bites, verified in IST right now."
+    };
+  }
+  if (h >= 20 && h < 23) {
+    return {
+      prefix: "What are you",
+      accent: "craving",
+      suffix: "tonight?",
+      quote: "Ask in English or Hinglish. Every allergen, diet, and price check runs live."
+    };
+  }
+  return {
+    prefix: "Late-night",
+    accent: "cravings",
+    suffix: "tonight?",
+    quote: "Showing overnight IST kitchens still open and safe for your profile."
+  };
+}
+
 const PROMPT_CARDS = [
   {
     icon: Flame,
@@ -183,6 +231,12 @@ export default function ChatPage() {
   });
   const [placedOrder, setPlacedOrder] = useState<OrderView | null>(null);
   const [usuals, setUsuals] = useState<SuggestionItem[]>([]);
+  const [greeting, setGreeting] = useState(() => ({
+    prefix: "What are you",
+    accent: "craving",
+    suffix: "tonight?",
+    quote: "Ask in English or Hinglish. Every allergen, diet, and price check runs live."
+  }));
   const [busy, setBusy] = useState(false);
   const [addedId, setAddedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -225,6 +279,7 @@ export default function ChatPage() {
     };
     setVoiceSupported(Boolean(win.SpeechRecognition || win.webkitSpeechRecognition));
     setTtsSupported("speechSynthesis" in window);
+    setGreeting(getIstGreeting());
     void refreshCart();
     void loadUsuals();
   }, [router]);
@@ -601,15 +656,14 @@ export default function ChatPage() {
           <div ref={scrollRef} className="flex-1 overflow-y-auto pr-1">
             {messages.length === 0 ? (
               <div className="relative flex min-h-full flex-col items-center justify-center py-2 text-center">
-                <h2 className="anim-reveal font-display text-[clamp(2.35rem,4.5vw,3.95rem)] font-extrabold leading-[1.06] tracking-tight">
-                  <span aria-hidden="true" className="mr-2 inline-block">👋</span>
-                  What are you
+                <h2 className="anim-reveal font-display text-[clamp(2.35rem,4.3vw,3.85rem)] font-extrabold leading-[1.07] tracking-tight">
+                  {greeting.prefix}
                   <br />
-                  <span className="headline-sheen italic pr-1.5">craving</span> tonight?
+                  <span className="headline-sheen italic pr-1.5">{greeting.accent}</span> {greeting.suffix}
                 </h2>
 
-                <p className="anim-reveal mt-3 max-w-md text-[13px] md:text-sm" style={{ color: "var(--ink-muted)", animationDelay: "80ms" }}>
-                  Ask in English or Hinglish. Genie checks allergens, diet, and IST hours in real time.
+                <p className="anim-reveal mt-3 max-w-lg text-[13px] md:text-sm" style={{ color: "var(--ink-muted)", animationDelay: "80ms" }}>
+                  {greeting.quote}
                 </p>
 
                 <p className="anim-reveal mt-2 inline-flex items-center gap-1.5 text-xs font-medium" style={{ color: "var(--ink-muted)", animationDelay: "130ms" }}>
@@ -848,9 +902,11 @@ export default function ChatPage() {
           )}
         </section>
 
-        {/* Right: Warm Glass Safety Receipt Card (fixed 395px, vertically centered, scrollable when full) */}
-        <div className="hidden max-h-full overflow-y-auto py-2 lg:block">
-          <SafetyReceipt {...receiptProps} />
+        {/* Right: Warm Glass Safety Receipt Card (clean fit, zero scrollbar clipping) */}
+        <div className="hidden lg:flex lg:items-center">
+          <div className="w-full">
+            <SafetyReceipt {...receiptProps} />
+          </div>
         </div>
       </div>
 
