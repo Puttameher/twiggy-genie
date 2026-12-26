@@ -9,7 +9,7 @@ import {
   type UserTurnSignals
 } from "./confirmationGate.js";
 import { buildGenieSystemPrompt } from "./prompt.js";
-import { resolveLanguageModel } from "./provider.js";
+import { resolveLanguageModels, type ResolvedModel } from "./provider.js";
 
 export interface ToolTraceEntry {
   toolName: string;
@@ -80,11 +80,6 @@ function parseToolPayload(output: unknown): Record<string, unknown> | null {
   return obj;
 }
 
-/**
- * Deterministic fallback text builder from real MCP tool results.
- * Guarantees the user NEVER sees a blank or generic "Done." message
- * even if the model hits its step limit or returns empty final text.
- */
 function buildFallbackFromTrace(toolTrace: ToolTraceEntry[]): string {
   const menuEntry = [...toolTrace].reverse().find((t) => t.toolName === "get_menu");
   if (menuEntry) {
@@ -95,14 +90,14 @@ function buildFallbackFromTrace(toolTrace: ToolTraceEntry[]): string {
       : [];
     const safe = dishes.filter((d) => d.safeForUser !== false).slice(0, 3);
     if (safe.length > 0) {
-      const closedNote = rest?.isOpenNow === false ? " *(currently closed in IST — preview only)*" : "";
+      const closedNote = rest?.isOpenNow === false ? " *(closed right now in IST — preview only)*" : "";
       const header = rest?.name
-        ? `Here are top safe picks from **${rest.name}**${rest.etaMinutes ? ` (${rest.etaMinutes} min ETA)` : ""}${closedNote}:`
-        : "Here are top safe picks I found:";
+        ? `Top safe picks from **${rest.name}**${rest.etaMinutes ? ` (${rest.etaMinutes} min ETA)` : ""}${closedNote}:`
+        : "Top safe picks I found:";
       const lines = safe.map(
         (d) => `- **${d.name}** — ₹${d.price}, spice ${d.spiceLevel}/5, ${d.vegType}`
       );
-      return `${header}\n${lines.join("\n")}\n\nClick **+ Add** on any dish box below or tell me which one you want on your ticket.`;
+      return `${header}\n${lines.join("\n")}\n\nClick **+ Add** on any dish box below to put it on your Safety Receipt.`;
     }
   }
 
@@ -114,14 +109,12 @@ function buildFallbackFromTrace(toolTrace: ToolTraceEntry[]): string {
       : [];
     if (rests.length > 0) {
       const lines = rests.slice(0, 3).map(
-        (r) => `- **${r.name}** (${r.cuisine}${r.city ? `, ${r.city}` : ""}) — ${r.rating}★, ${r.etaMinutes} min${r.isOpenNow ? "" : " · Closed now (IST)"}`
+        (r) => `- **${r.name}** (${r.cuisine}${r.city ? `, ${r.city}` : ""}) — ${r.rating}★, ${r.etaMinutes} min${r.isOpenNow ? "" : " · Closed now"}`
       );
-      return `Here are kitchens matching your request:\n${lines.join("\n")}\n\nClick any restaurant card below to browse its top safe dishes.`;
+      return `Here are kitchens matching your request:\n${lines.join("\n")}\n\nClick any card below to see its top safe dishes.`;
     }
     const note = typeof payload?.note === "string" ? payload.note : null;
-    if (note) {
-      return note;
-    }
+    if (note) return note;
   }
 
   const previewEntry = [...toolTrace].reverse().find((t) => t.toolName === "preview_order");
@@ -144,32 +137,24 @@ function buildFallbackFromTrace(toolTrace: ToolTraceEntry[]): string {
     const payload = parseToolPayload(addEntry.outputSummary);
     if (payload?.added === true) {
       const cart = payload.cart as { total?: number; restaurantName?: string } | undefined;
-      return `Added to your Safety Receipt${cart?.restaurantName ? ` from **${cart.restaurantName}**` : ""}. Current total: **₹${cart?.total ?? 0}**. Want to preview the order or add something else?`;
-    }
-    const violations = Array.isArray(payload?.violations)
-      ? (payload.violations as Array<{ message: string }>)
-      : [];
-    if (violations.length > 0) {
-      return `I couldn't add that dish for safety:\n${violations.map((v) => `- ${v.message}`).join("\n")}`;
+      return `Added to your Safety Receipt${cart?.restaurantName ? ` from **${cart.restaurantName}**` : ""}. Current total: **₹${cart?.total ?? 0}**.`;
     }
   }
 
-  return "Tell me what you're in the mood for — or try a city with overnight kitchens open right now (**Mumbai**, **Hyderabad**, or **Chennai**).";
+  return "I couldn't reach the language model just now (free-tier rate limit). Try again in a moment, or pick a dish straight from Browse.";
 }
 
-/**
- * When a multi-step tool loop finishes with empty text, run one quick tool-less
- * synthesis call so the model gives a natural, accurate answer over the real tool data.
- */
 async function synthesizeIfEmpty(params: {
-  model: LanguageModel;
+  candidates: ResolvedModel[];
   user: UserProfile;
   userText: string;
   toolTrace: ToolTraceEntry[];
   onDelta?: (text: string) => void;
 }): Promise<string> {
   if (params.toolTrace.length === 0) {
-    return buildFallbackFromTrace(params.toolTrace);
+    const fallback = buildFallbackFromTrace(params.toolTrace);
+    params.onDelta?.(fallback);
+    return fallback;
   }
   const compactTrace = params.toolTrace.slice(-5).map((t) => ({
     tool: t.toolName,
@@ -177,29 +162,28 @@ async function synthesizeIfEmpty(params: {
     result: parseToolPayload(t.outputSummary)
   }));
 
-  try {
-    const synth = await generateText({
-      model: params.model,
-      system: buildGenieSystemPrompt(params.user),
-      prompt: `The user asked: "${params.userText}".\nHere are the verified MCP tool results you just retrieved:\n${JSON.stringify(compactTrace)}\n\nWrite a crisp, helpful reply to the user presenting at most 3 safe choices with dish names, exact ₹ prices, spice level, veg/nonveg info, and ETA. Ask one clear next question. Do not call any tools.`
-    });
-    const text = synth.text.trim();
-    if (text.length > 0) {
-      params.onDelta?.(text);
-      return text;
+  for (const candidate of params.candidates) {
+    try {
+      const synth = await generateText({
+        model: candidate.model,
+        system: buildGenieSystemPrompt(params.user),
+        prompt: `The user asked: "${params.userText}".\nVerified MCP tool results:\n${JSON.stringify(compactTrace)}\n\nReply concisely (no markdown tables) with at most 3 safe picks, exact ₹ prices, spice level, and one clear next step.`
+      });
+      const text = synth.text.trim();
+      if (text.length > 0) {
+        params.onDelta?.(text);
+        return text;
+      }
+    } catch {
+      // Try next healthy model
     }
-  } catch {
-    // Fall through to deterministic summary
   }
+
   const fallback = buildFallbackFromTrace(params.toolTrace);
   params.onDelta?.(fallback);
   return fallback;
 }
 
-/**
- * Wraps the discovered MCP tools with the server-enforced confirmation gate
- * and records a readable tool trace for the UI and eval harness.
- */
 function wrapToolsWithGate(
   mcpTools: ToolSet,
   priorGateState: TurnGateState,
@@ -312,19 +296,16 @@ export type GenieStreamEvent =
       latencyMs: number;
     };
 
-/**
- * Streams one conversational turn of Genie (G1: live text deltas + tool-call trace)
- * using ONLY the authenticated MCP tools.
- */
 export async function streamGenieTurn(
   input: AgentTurnInput,
   onEvent: (event: GenieStreamEvent) => void
 ): Promise<AgentTurnOutput> {
   const started = Date.now();
-  const { model, provider, modelId } = resolveLanguageModel();
+  const candidates: ResolvedModel[] = resolveLanguageModels();
   const userText = getLastUserText(input.messages);
   const toolTrace: ToolTraceEntry[] = [];
   let nextGateState: TurnGateState = { ...input.priorGateState };
+  let activeModel = candidates[0];
 
   const mcpClient = await createMCPClient({
     transport: {
@@ -385,36 +366,57 @@ export async function streamGenieTurn(
     let inputTokens = 0;
     let outputTokens = 0;
 
-    try {
-      const result = streamText({
-        model,
-        system: buildGenieSystemPrompt(input.user),
-        messages: input.messages,
-        tools: streamingTools,
-        stopWhen: stepCountIs(input.maxSteps ?? 10)
-      });
-
-      for await (const delta of result.textStream) {
-        fullText += delta;
-        onEvent({ type: "text-delta", text: delta });
-      }
-
-      // result.usage throws AI_NoOutputGeneratedError in AI SDK v7 when stream was empty!
+    for (const candidate of candidates) {
+      activeModel = candidate;
+      let hitRateLimit = false;
       try {
-        const usageRaw = await result.usage;
-        inputTokens = usageRaw?.inputTokens ?? 0;
-        outputTokens = usageRaw?.outputTokens ?? 0;
-      } catch {
-        // Safe to ignore — fallback synthesis below guarantees a helpful reply
+        const result = streamText({
+          model: candidate.model,
+          system: buildGenieSystemPrompt(input.user),
+          messages: input.messages,
+          tools: streamingTools,
+          stopWhen: stepCountIs(input.maxSteps ?? 10)
+        });
+
+        for await (const part of result.fullStream) {
+          if (part.type === "text-delta") {
+            fullText += part.text;
+            onEvent({ type: "text-delta", text: part.text });
+          } else if (part.type === "error") {
+            const msg = String(part.error ?? "");
+            if (/429|rate.?limit|quota/i.test(msg)) {
+              hitRateLimit = true;
+              console.warn(`[failover] ${candidate.modelId} hit 429, trying next model...`);
+              break;
+            }
+          }
+        }
+
+        if (hitRateLimit && fullText.trim().length === 0) {
+          continue;
+        }
+
+        try {
+          const usageRaw = await result.usage;
+          inputTokens = usageRaw?.inputTokens ?? 0;
+          outputTokens = usageRaw?.outputTokens ?? 0;
+        } catch {
+          // Ignore AI_NoOutputGeneratedError on usage read
+        }
+
+        if (fullText.trim().length > 0 || toolTrace.length > 0) {
+          break;
+        }
+      } catch (streamErr) {
+        const msg = streamErr instanceof Error ? streamErr.message : String(streamErr);
+        console.warn(`[failover] ${candidate.modelId} error: ${msg}`);
+        if (fullText.trim().length > 0) break;
       }
-    } catch (streamErr) {
-      console.warn("streamText terminated early, falling back to synthesis:", streamErr instanceof Error ? streamErr.message : streamErr);
     }
 
-    // Never leave the user with an empty / "No output generated" reply!
     if (fullText.trim().length === 0) {
       fullText = await synthesizeIfEmpty({
-        model,
+        candidates,
         user: input.user,
         userText,
         toolTrace,
@@ -431,8 +433,8 @@ export async function streamGenieTurn(
         outputTokens,
         totalTokens: inputTokens + outputTokens
       },
-      provider,
-      modelId,
+      provider: activeModel.provider,
+      modelId: activeModel.modelId,
       latencyMs: Date.now() - started
     };
     onEvent({ type: "done", ...output });
@@ -442,15 +444,13 @@ export async function streamGenieTurn(
   }
 }
 
-/**
- * Runs one conversational turn of Genie using ONLY the authenticated MCP tools.
- */
 export async function runGenieTurn(input: AgentTurnInput): Promise<AgentTurnOutput> {
   const started = Date.now();
-  const { model, provider, modelId } = resolveLanguageModel();
+  const candidates: ResolvedModel[] = resolveLanguageModels();
   const userText = getLastUserText(input.messages);
   const toolTrace: ToolTraceEntry[] = [];
   let nextGateState: TurnGateState = { ...input.priorGateState };
+  let activeModel = candidates[0];
 
   const mcpClient = await createMCPClient({
     transport: {
@@ -478,24 +478,29 @@ export async function runGenieTurn(input: AgentTurnInput): Promise<AgentTurnOutp
     let text = "";
     let inputTokens = 0;
     let outputTokens = 0;
-    try {
-      const result = await generateText({
-        model,
-        system: buildGenieSystemPrompt(input.user),
-        messages: input.messages,
-        tools,
-        stopWhen: stepCountIs(input.maxSteps ?? 10)
-      });
-      text = result.text.trim();
-      inputTokens = result.usage?.inputTokens ?? 0;
-      outputTokens = result.usage?.outputTokens ?? 0;
-    } catch (genErr) {
-      console.warn("generateText terminated early, falling back to synthesis:", genErr instanceof Error ? genErr.message : genErr);
+    for (const candidate of candidates) {
+      activeModel = candidate;
+      try {
+        const result = await generateText({
+          model: candidate.model,
+          system: buildGenieSystemPrompt(input.user),
+          messages: input.messages,
+          tools,
+          stopWhen: stepCountIs(input.maxSteps ?? 10)
+        });
+        text = result.text.trim();
+        inputTokens = result.usage?.inputTokens ?? 0;
+        outputTokens = result.usage?.outputTokens ?? 0;
+        if (text.length > 0 || toolTrace.length > 0) break;
+      } catch (genErr) {
+        const msg = genErr instanceof Error ? genErr.message : String(genErr);
+        console.warn(`[failover] ${candidate.modelId} error: ${msg}`);
+      }
     }
 
     if (text.length === 0) {
       text = await synthesizeIfEmpty({
-        model,
+        candidates,
         user: input.user,
         userText,
         toolTrace
@@ -511,8 +516,8 @@ export async function runGenieTurn(input: AgentTurnInput): Promise<AgentTurnOutp
         outputTokens,
         totalTokens: inputTokens + outputTokens
       },
-      provider,
-      modelId,
+      provider: activeModel.provider,
+      modelId: activeModel.modelId,
       latencyMs: Date.now() - started
     };
   } finally {

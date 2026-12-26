@@ -430,7 +430,7 @@ export function createApp(
 
       const mcpUrl =
         process.env.MCP_SERVER_URL?.trim() ||
-        `${req.protocol}://${req.get("host")}/mcp`;
+        `http://127.0.0.1:${process.env.PORT ?? "4000"}/mcp`;
 
       const result = await runGenieTurn({
         mcpUrl,
@@ -486,7 +486,9 @@ export function createApp(
       ? { pendingConfirmationId: null, sawOverBudgetWarning: false, sawHighValueWarning: false }
       : agentGateStates.get(userId) ?? { pendingConfirmationId: null, sawOverBudgetWarning: false, sawHighValueWarning: false };
 
-    const mcpUrl = process.env.MCP_SERVER_URL?.trim() || `${req.protocol}://${req.get("host")}/mcp`;
+    const mcpUrl =
+      process.env.MCP_SERVER_URL?.trim() ||
+      `http://127.0.0.1:${process.env.PORT ?? "4000"}/mcp`;
 
     res.setHeader("Content-Type", "text/event-stream");
     res.setHeader("Cache-Control", "no-cache");
