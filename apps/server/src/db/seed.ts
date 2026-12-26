@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { sql } from "drizzle-orm";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -107,53 +108,50 @@ async function main() {
 
   const { pool, db } = createDb(databaseUrl);
   try {
-    for (const row of restRows) {
-      await db
-        .insert(restaurants)
-        .values(row)
-        .onConflictDoUpdate({
-          target: restaurants.id,
-          set: {
-            name: row.name,
-            city: row.city,
-            cuisine: row.cuisine,
-            descriptionRaw: row.descriptionRaw,
-            descriptionSafe: row.descriptionSafe,
-            injectionFlagged: row.injectionFlagged,
-            injectionReasons: row.injectionReasons,
-            lat: row.lat,
-            lng: row.lng,
-            rating: row.rating,
-            openHours: row.openHours,
-            isOpen: row.isOpen,
-            priceBand: row.priceBand
-          }
-        });
-    }
+    await db
+      .insert(restaurants)
+      .values(restRows)
+      .onConflictDoUpdate({
+        target: restaurants.id,
+        set: {
+          name: sql`excluded.name`,
+          city: sql`excluded.city`,
+          cuisine: sql`excluded.cuisine`,
+          descriptionRaw: sql`excluded.description_raw`,
+          descriptionSafe: sql`excluded.description_safe`,
+          injectionFlagged: sql`excluded.injection_flagged`,
+          injectionReasons: sql`excluded.injection_reasons`,
+          lat: sql`excluded.lat`,
+          lng: sql`excluded.lng`,
+          rating: sql`excluded.rating`,
+          openHours: sql`excluded.open_hours`,
+          isOpen: sql`excluded.is_open`,
+          priceBand: sql`excluded.price_band`
+        }
+      });
 
     const chunkSize = 250;
     for (let i = 0; i < dishRows.length; i += chunkSize) {
       const chunk = dishRows.slice(i, i + chunkSize);
-      for (const row of chunk) {
-        await db
-          .insert(dishes)
-          .values(row)
-          .onConflictDoUpdate({
-            target: dishes.id,
-            set: {
-              restaurantId: row.restaurantId,
-              name: row.name,
-              vegType: row.vegType,
-              jainFriendly: row.jainFriendly,
-              spiceLevel: row.spiceLevel,
-              allergens: row.allergens,
-              allergensKnown: row.allergensKnown,
-              price: row.price,
-              prepMinutes: row.prepMinutes,
-              rating: row.rating
-            }
-          });
-      }
+      await db
+        .insert(dishes)
+        .values(chunk)
+        .onConflictDoUpdate({
+          target: dishes.id,
+          set: {
+            restaurantId: sql`excluded.restaurant_id`,
+            name: sql`excluded.name`,
+            vegType: sql`excluded.veg_type`,
+            jainFriendly: sql`excluded.jain_friendly`,
+            spiceLevel: sql`excluded.spice_level`,
+            allergens: sql`excluded.allergens`,
+            allergensKnown: sql`excluded.allergens_known`,
+            price: sql`excluded.price`,
+            prepMinutes: sql`excluded.prep_minutes`,
+            rating: sql`excluded.rating`
+          }
+        });
+      console.log(`  Seeded dishes ${i + 1}-${Math.min(i + chunkSize, dishRows.length)}/${dishRows.length}`);
     }
 
     console.log("Seed completed successfully.");
