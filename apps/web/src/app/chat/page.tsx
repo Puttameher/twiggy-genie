@@ -553,12 +553,12 @@ export default function ChatPage() {
   };
 
   return (
-    <div className="relative mx-auto flex h-[calc(100vh-4.75rem)] max-w-[1380px] flex-col justify-between px-5 pt-2 pb-5 md:px-8">
-      {/* Main split area: Hero/Chat on left + Warm Glass Safety Receipt on right */}
-      <div className="grid min-h-0 flex-1 items-stretch gap-8 lg:grid-cols-12">
-        <section className="flex min-h-0 flex-col lg:col-span-8">
-          {/* Top bar */}
-          <div className="flex items-center justify-between py-2">
+    <div className="relative mx-auto flex min-h-[calc(100dvh-4.5rem)] max-w-[1380px] flex-col justify-between px-5 pt-1 pb-4 md:px-8 lg:h-[calc(100dvh-4.5rem)] lg:overflow-hidden">
+      {/* Main split area: Left hero/chat + Right fixed-width 395px Safety Receipt */}
+      <div className="grid min-h-0 flex-1 items-center gap-6 lg:grid-cols-[minmax(0,1fr)_395px] lg:gap-10">
+        <section className="flex h-full min-h-0 flex-col">
+          {/* Top bar: Genie left, mute button right */}
+          <div className="flex shrink-0 items-center justify-between pt-2 pb-1">
             <div className="flex items-center gap-3">
               <span
                 className="inline-flex h-10 w-10 items-center justify-center rounded-xl border"
@@ -572,7 +572,7 @@ export default function ChatPage() {
               </span>
               <div>
                 <div className="flex items-center gap-1.5">
-                  <h1 className="font-display text-sm font-bold leading-none">Genie</h1>
+                  <h1 className="font-display text-[15px] font-bold leading-none">Genie</h1>
                   <span className="h-2 w-2 rounded-full" style={{ backgroundColor: "var(--chutney)" }} />
                 </div>
                 <p className="mt-1 text-[11px]" style={{ color: "var(--ink-muted)" }}>
@@ -586,7 +586,7 @@ export default function ChatPage() {
                 type="button"
                 onClick={() => setSpeakReplies((v) => !v)}
                 title={speakReplies ? "Mute voice replies" : "Read replies aloud"}
-                className="glass-panel inline-flex h-10 w-10 items-center justify-center rounded-xl border transition-colors hover:border-white/30"
+                className="glass-panel inline-flex h-9 w-9 items-center justify-center rounded-xl border transition-colors hover:border-white/30"
                 style={{
                   borderColor: speakReplies ? "var(--chutney)" : "var(--border)",
                   color: speakReplies ? "var(--chutney)" : "var(--ink-muted)"
@@ -597,28 +597,28 @@ export default function ChatPage() {
             )}
           </div>
 
-          {/* Scrollable conversation / centered hero */}
-          <div ref={scrollRef} className="flex-1 overflow-y-auto pr-1 pb-4">
+          {/* Scrollable conversation / vertically centered hero */}
+          <div ref={scrollRef} className="flex-1 overflow-y-auto pr-1">
             {messages.length === 0 ? (
-              <div className="relative flex min-h-full flex-col items-center justify-center py-6 text-center">
-                <h2 className="anim-reveal font-display text-4xl font-extrabold leading-[1.06] tracking-tight sm:text-5xl md:text-[3.75rem]">
+              <div className="relative flex min-h-full flex-col items-center justify-center py-2 text-center">
+                <h2 className="anim-reveal font-display text-[clamp(2.35rem,4.5vw,3.95rem)] font-extrabold leading-[1.06] tracking-tight">
                   <span aria-hidden="true" className="mr-2 inline-block">👋</span>
                   What are you
                   <br />
                   <span className="headline-sheen italic pr-1.5">craving</span> tonight?
                 </h2>
 
-                <p className="anim-reveal mt-4 max-w-md text-sm" style={{ color: "var(--ink-muted)", animationDelay: "80ms" }}>
+                <p className="anim-reveal mt-3 max-w-md text-[13px] md:text-sm" style={{ color: "var(--ink-muted)", animationDelay: "80ms" }}>
                   Ask in English or Hinglish. Genie checks allergens, diet, and IST hours in real time.
                 </p>
 
-                <p className="anim-reveal mt-2.5 inline-flex items-center gap-1.5 text-xs font-medium" style={{ color: "var(--ink-muted)", animationDelay: "130ms" }}>
+                <p className="anim-reveal mt-2 inline-flex items-center gap-1.5 text-xs font-medium" style={{ color: "var(--ink-muted)", animationDelay: "130ms" }}>
                   <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: "var(--chutney)" }} />
                   Powered by Twiggy MCP
                 </p>
 
-                {/* 3 horizontal dark glass pill cards matching screenshot */}
-                <div className="anim-reveal mt-8 grid w-full max-w-3xl gap-3 sm:grid-cols-3" style={{ animationDelay: "190ms" }}>
+                {/* 3 horizontal pill cards balanced inside the left frame */}
+                <div className="anim-reveal mt-7 grid w-full max-w-[760px] gap-3 sm:grid-cols-3" style={{ animationDelay: "190ms" }}>
                   {PROMPT_CARDS.map((card) => {
                     const Icon = card.icon;
                     return (
@@ -626,11 +626,11 @@ export default function ChatPage() {
                         key={card.prompt}
                         type="button"
                         onClick={() => void sendTurn(card.prompt)}
-                        className="glass-card group flex items-center justify-between gap-2.5 rounded-full px-4 py-3 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-[rgba(226,179,132,0.42)]"
+                        className="glass-card group flex items-center justify-between gap-2 rounded-full px-3.5 py-2.5 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-[rgba(226,179,132,0.42)]"
                       >
                         <div className="flex min-w-0 items-center gap-2.5">
                           <Icon className="h-4 w-4 shrink-0" style={{ color: card.accent }} />
-                          <div className="min-w-0 text-xs leading-snug">
+                          <div className="min-w-0 text-[11.5px] leading-snug">
                             <p className="truncate font-semibold">{card.line1}</p>
                             <p className="truncate" style={{ color: "var(--ink-muted)" }}>{card.line2}</p>
                           </div>
@@ -647,7 +647,7 @@ export default function ChatPage() {
                 </div>
 
                 {usuals.length > 0 && (
-                  <div className="mt-5 flex flex-wrap items-center justify-center gap-2 text-xs">
+                  <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-xs">
                     <span style={{ color: "var(--ink-muted)" }}>Your usual:</span>
                     {usuals.map((u) => (
                       <button
@@ -848,16 +848,14 @@ export default function ChatPage() {
           )}
         </section>
 
-        {/* Right: Warm Glass Safety Receipt Card */}
-        <div className="hidden lg:col-span-4 lg:flex lg:items-center">
-          <div className="w-full">
-            <SafetyReceipt {...receiptProps} />
-          </div>
+        {/* Right: Warm Glass Safety Receipt Card (fixed 395px, vertically centered, scrollable when full) */}
+        <div className="hidden max-h-full overflow-y-auto py-2 lg:block">
+          <SafetyReceipt {...receiptProps} />
         </div>
       </div>
 
       {/* Full-width bottom glowing warm copper capsule composer (matches exact screenshot!) */}
-      <div className="mx-auto w-full max-w-[1160px] space-y-2.5 pt-3">
+      <div className="mx-auto w-full max-w-[1140px] shrink-0 space-y-2 pt-2">
         {voiceSupported && messages.length === 0 && (
           <div className="flex justify-center">
             <button
@@ -883,7 +881,7 @@ export default function ChatPage() {
             e.preventDefault();
             void sendTurn(input);
           }}
-          className="composer-glow flex items-center gap-3 rounded-full py-2 pr-2 pl-4"
+          className="composer-glow flex h-14 items-center gap-3 rounded-full py-1.5 pr-1.5 pl-4 md:h-[62px]"
         >
           <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center" style={{ color: "var(--marigold)" }}>
             <Sparkles className="h-4.5 w-4.5" />
