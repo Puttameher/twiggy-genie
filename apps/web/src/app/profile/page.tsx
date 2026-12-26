@@ -165,8 +165,8 @@ export default function ProfilePage() {
 
         <button
           type="submit"
-          className="rounded-lg px-5 py-2.5 text-sm font-bold"
-          style={{ backgroundColor: "var(--marigold)", color: "var(--marigold-ink)" }}
+          className="rounded-xl px-5 py-2.5 text-sm font-semibold transition-opacity hover:opacity-90"
+          style={{ backgroundColor: "var(--ink)", color: "var(--canvas)" }}
         >
           Save changes
         </button>

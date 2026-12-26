@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { LogOut, Moon, Sun, Ticket } from "lucide-react";
+import { LogOut, Moon, Sun } from "lucide-react";
 import { apiFetch, clearStoredToken, getStoredToken } from "@/lib/api";
 
 const NAV_LINKS = [
@@ -17,57 +17,48 @@ const NAV_LINKS = [
 export function AppNav() {
   const pathname = usePathname();
   const router = useRouter();
-  const [dark, setDark] = useState(false);
+  const [light, setLight] = useState(false);
   const [hasToken, setHasToken] = useState(false);
 
   useEffect(() => {
     setHasToken(Boolean(getStoredToken()));
     const saved = window.localStorage.getItem("twiggy_theme");
-    const isDark = saved === "dark";
-    setDark(isDark);
-    document.documentElement.classList.toggle("dark", isDark);
+    const isLight = saved === "light";
+    setLight(isLight);
+    document.documentElement.classList.toggle("light", isLight);
   }, [pathname]);
 
   function toggleTheme() {
-    const next = !dark;
-    setDark(next);
-    document.documentElement.classList.toggle("dark", next);
-    window.localStorage.setItem("twiggy_theme", next ? "dark" : "light");
+    const next = !light;
+    setLight(next);
+    document.documentElement.classList.toggle("light", next);
+    window.localStorage.setItem("twiggy_theme", next ? "light" : "dark");
   }
 
   async function handleLogout() {
     try {
       await apiFetch("/api/auth/logout", { method: "POST" });
     } catch {
-      // Clear local session regardless
+      // clear local session regardless
     }
     clearStoredToken();
     setHasToken(false);
     router.push("/login");
   }
 
-  // Landing page renders its own full-bleed floating pill navigation.
+  // Landing page uses its own full-bleed floating pill nav.
   if (pathname === "/") {
     return null;
   }
 
   return (
-    <header
-      className="sticky top-0 z-40 border-b backdrop-blur-sm"
-      style={{
-        backgroundColor: "color-mix(in srgb, var(--canvas) 92%, transparent)",
-        borderColor: "var(--border)"
-      }}
-    >
-      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4">
-        <Link href="/" className="flex items-center gap-2 font-display text-lg font-bold tracking-tight">
-          <span
-            className="inline-flex h-7 w-7 items-center justify-center rounded-md"
-            style={{ backgroundColor: "var(--marigold)", color: "var(--marigold-ink)" }}
-          >
-            <Ticket className="h-4 w-4" strokeWidth={2.4} />
-          </span>
-          <span>Twiggy Genie</span>
+    <header className="sticky top-0 z-40 px-4 pt-3 pb-2">
+      <div
+        className="mx-auto flex h-12 max-w-6xl items-center justify-between rounded-2xl border px-3.5 shadow-lg shadow-black/20 glass-panel"
+        style={{ borderColor: "var(--border)" }}
+      >
+        <Link href="/" className="font-display text-base font-extrabold tracking-tight">
+          twiggy.
         </Link>
 
         <nav className="hidden items-center gap-1 md:flex" aria-label="Primary">
@@ -78,7 +69,7 @@ export function AppNav() {
                 <Link
                   key={link.href}
                   href={link.href}
-                  className="rounded-md px-3 py-1.5 text-sm font-medium transition-colors"
+                  className="rounded-lg px-3 py-1.5 text-xs font-medium transition-colors"
                   style={{
                     backgroundColor: active ? "var(--surface-alt)" : "transparent",
                     color: active ? "var(--ink)" : "var(--ink-muted)"
@@ -90,23 +81,23 @@ export function AppNav() {
             })}
         </nav>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={toggleTheme}
-            aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md border"
-            style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
+            aria-label={light ? "Switch to dark mode" : "Switch to light mode"}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors hover:opacity-100 opacity-80"
+            style={{ borderColor: "var(--border)", backgroundColor: "transparent", color: "var(--ink)" }}
           >
-            {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            {light ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
           </button>
 
           {hasToken ? (
             <button
               type="button"
               onClick={handleLogout}
-              className="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium"
-              style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
+              className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors hover:opacity-100 opacity-80"
+              style={{ borderColor: "var(--border)", color: "var(--ink)" }}
             >
               <LogOut className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Log out</span>
@@ -114,7 +105,7 @@ export function AppNav() {
           ) : (
             <Link
               href="/login"
-              className="rounded-md px-3 py-1.5 text-xs font-semibold"
+              className="rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-opacity hover:opacity-90"
               style={{ backgroundColor: "var(--ink)", color: "var(--canvas)" }}
             >
               Sign in
@@ -125,7 +116,7 @@ export function AppNav() {
 
       {hasToken && (
         <nav
-          className="flex items-center gap-1 overflow-x-auto border-t px-3 py-1.5 md:hidden"
+          className="mx-auto mt-2 flex max-w-6xl items-center gap-1 overflow-x-auto rounded-xl border px-2 py-1.5 glass-panel md:hidden"
           style={{ borderColor: "var(--border)" }}
           aria-label="Mobile"
         >
@@ -135,7 +126,7 @@ export function AppNav() {
               <Link
                 key={link.href}
                 href={link.href}
-                className="shrink-0 rounded px-2.5 py-1 text-xs font-medium"
+                className="shrink-0 rounded-lg px-2.5 py-1 text-xs font-medium"
                 style={{
                   backgroundColor: active ? "var(--surface-alt)" : "transparent",
                   color: active ? "var(--ink)" : "var(--ink-muted)"

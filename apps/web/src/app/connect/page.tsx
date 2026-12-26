@@ -100,8 +100,8 @@ export default function ConnectPage() {
           <button
             type="button"
             onClick={() => void createToken()}
-            className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-bold"
-            style={{ backgroundColor: "var(--marigold)", color: "var(--marigold-ink)" }}
+            className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition-opacity hover:opacity-90"
+            style={{ backgroundColor: "var(--ink)", color: "var(--canvas)" }}
           >
             <KeyRound className="h-3.5 w-3.5" /> Generate token
           </button>

@@ -156,8 +156,8 @@ export default function LoginPage() {
           <button
             type="submit"
             disabled={busy}
-            className="w-full rounded-lg px-4 py-2.5 text-sm font-bold"
-            style={{ backgroundColor: "var(--marigold)", color: "var(--marigold-ink)" }}
+            className="w-full rounded-xl px-4 py-2.5 text-sm font-semibold transition-opacity hover:opacity-90"
+            style={{ backgroundColor: "var(--ink)", color: "var(--canvas)" }}
           >
             {busy ? "Please wait…" : mode === "login" ? "Log in" : "Continue to safety profile"}
           </button>

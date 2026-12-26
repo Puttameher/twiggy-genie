@@ -217,15 +217,15 @@ export function SafetyReceipt({
               </ul>
             </div>
 
-            {/* Explicit Confirmation Gate Controls */}
+      {/* Explicit Confirmation Gate Controls */}
             <div className="space-y-2 border-t border-dashed pt-3" style={{ borderColor: "var(--ticket-border)" }}>
               {gateState?.sawOverBudgetWarning && onAckOverBudget && (
                 <button
                   type="button"
                   disabled={busy}
                   onClick={onAckOverBudget}
-                  className="w-full rounded-lg border px-3 py-2 text-xs font-semibold"
-                  style={{ borderColor: "var(--marigold)", backgroundColor: "color-mix(in srgb, var(--marigold) 18%, transparent)" }}
+                  className="w-full rounded-xl border px-3 py-2 text-xs font-semibold transition-colors hover:opacity-90"
+                  style={{ borderColor: "var(--marigold)", backgroundColor: "color-mix(in srgb, var(--marigold) 14%, transparent)", color: "var(--marigold)" }}
                 >
                   Acknowledge Over Budget
                 </button>
@@ -236,8 +236,8 @@ export function SafetyReceipt({
                   type="button"
                   disabled={busy}
                   onClick={onAckHighValue}
-                  className="w-full rounded-lg border px-3 py-2 text-xs font-semibold"
-                  style={{ borderColor: "var(--chilli)", color: "var(--chilli)" }}
+                  className="w-full rounded-xl border px-3 py-2 text-xs font-semibold transition-colors hover:opacity-90"
+                  style={{ borderColor: "var(--chilli)", backgroundColor: "color-mix(in srgb, var(--chilli) 10%, transparent)", color: "var(--chilli)" }}
                 >
                   Confirm High Value (&gt; ₹2,000)
                 </button>
@@ -248,8 +248,8 @@ export function SafetyReceipt({
                   type="button"
                   disabled={busy}
                   onClick={onConfirmOrder}
-                  className="w-full rounded-lg px-4 py-2.5 text-sm font-bold transition-transform active:scale-[0.98]"
-                  style={{ backgroundColor: "var(--chutney)", color: "#FFFFFF" }}
+                  className="w-full rounded-xl px-4 py-2.5 text-sm font-semibold transition-transform active:scale-[0.98]"
+                  style={{ backgroundColor: "var(--chutney)", color: "#0B1510" }}
                 >
                   {busy ? "Placing order…" : `Confirm & Send · ₹${cart.total}`}
                 </button>
@@ -259,8 +259,8 @@ export function SafetyReceipt({
                     type="button"
                     disabled={busy}
                     onClick={onPreview}
-                    className="w-full rounded-lg px-4 py-2.5 text-sm font-bold transition-transform active:scale-[0.98]"
-                    style={{ backgroundColor: "var(--marigold)", color: "var(--marigold-ink)" }}
+                    className="w-full rounded-xl px-4 py-2.5 text-sm font-semibold transition-transform active:scale-[0.98] hover:opacity-95"
+                    style={{ backgroundColor: "var(--ink)", color: "var(--canvas)" }}
                   >
                     {busy ? "Checking Safety Kernel…" : "Preview & Run Checks"}
                   </button>

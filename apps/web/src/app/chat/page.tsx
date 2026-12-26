@@ -889,7 +889,7 @@ export default function ChatPage() {
             disabled={busy || !input.trim()}
             aria-label="Send message"
             className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-transform duration-150 hover:scale-105 active:scale-95 disabled:opacity-40"
-            style={{ backgroundColor: "var(--marigold)", color: "var(--marigold-ink)" }}
+            style={{ backgroundColor: "var(--ink)", color: "var(--canvas)" }}
           >
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
           </button>

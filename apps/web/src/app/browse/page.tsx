@@ -84,15 +84,15 @@ export default function BrowsePage() {
     <div className="mx-auto max-w-6xl px-4 py-6">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="font-display text-3xl font-bold">Browse Menus</h1>
-          <p className="text-sm" style={{ color: "var(--ink-muted)" }}>
-            Every dish is checked live against your Safety Profile.
+          <h1 className="font-display text-3xl font-semibold tracking-tight">Browse menus</h1>
+          <p className="mt-1 text-sm" style={{ color: "var(--ink-muted)" }}>
+            120 kitchens across 6 cities, filtered live against your Safety Profile.
           </p>
         </div>
         <Link
           href="/chat"
-          className="rounded-lg px-4 py-2 text-xs font-bold"
-          style={{ backgroundColor: "var(--marigold)", color: "var(--marigold-ink)" }}
+          className="rounded-xl px-4 py-2 text-xs font-semibold transition-opacity hover:opacity-90"
+          style={{ backgroundColor: "var(--ink)", color: "var(--canvas)" }}
         >
           Open Safety Receipt
         </Link>

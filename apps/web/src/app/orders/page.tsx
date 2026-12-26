@@ -136,8 +136,8 @@ export default function OrdersPage() {
           <p className="text-sm font-medium">No orders yet</p>
           <Link
             href="/chat"
-            className="mt-3 inline-block rounded-lg px-4 py-2 text-xs font-bold"
-            style={{ backgroundColor: "var(--marigold)", color: "var(--marigold-ink)" }}
+            className="mt-3 inline-block rounded-xl px-4 py-2 text-xs font-semibold transition-opacity hover:opacity-90"
+            style={{ backgroundColor: "var(--ink)", color: "var(--canvas)" }}
           >
             Order with Genie
           </Link>

@@ -1,39 +1,39 @@
 @import "tailwindcss";
 
 :root {
-  --ink: #22142B;
-  --ink-muted: #5F5069;
-  --canvas: #F8F7FB;
-  --surface: #FFFFFF;
-  --surface-alt: #F0ECF5;
-  --surface-glass: rgba(255, 255, 255, 0.72);
-  --border: #E2DAE9;
-  --border-subtle: rgba(34, 20, 43, 0.08);
+  --ink: #F5F4F7;
+  --ink-muted: #9896A1;
+  --canvas: #0F0F11;
+  --surface: #151518;
+  --surface-alt: #1D1D22;
+  --surface-glass: rgba(20, 20, 24, 0.8);
+  --border: rgba(255, 255, 255, 0.09);
+  --border-subtle: rgba(255, 255, 255, 0.06);
   --marigold: #FFB300;
-  --marigold-ink: #22142B;
-  --chutney: #188656;
-  --chilli: #D7263D;
-  --ticket-bg: #FFFDF9;
-  --ticket-border: #DFD5C3;
+  --marigold-ink: #111114;
+  --chutney: #3AD992;
+  --chilli: #FF6F82;
+  --ticket-bg: #16161A;
+  --ticket-border: rgba(255, 255, 255, 0.12);
   --font-display: "Bricolage Grotesque", system-ui, sans-serif;
   --font-sans: "Instrument Sans", system-ui, sans-serif;
 }
 
-.dark {
-  --ink: #F5F2F8;
-  --ink-muted: #A99CB5;
-  --canvas: #0E0A12;
-  --surface: #16101C;
-  --surface-alt: #1F1627;
-  --surface-glass: rgba(22, 16, 28, 0.76);
-  --border: rgba(255, 255, 255, 0.09);
-  --border-subtle: rgba(255, 255, 255, 0.06);
+.light {
+  --ink: #111114;
+  --ink-muted: #5C5B66;
+  --canvas: #F7F7F8;
+  --surface: #FFFFFF;
+  --surface-alt: #EFEFF2;
+  --surface-glass: rgba(255, 255, 255, 0.82);
+  --border: rgba(17, 17, 20, 0.1);
+  --border-subtle: rgba(17, 17, 20, 0.06);
   --marigold: #FFB300;
-  --marigold-ink: #1A0F22;
-  --chutney: #2DC281;
-  --chilli: #F45368;
-  --ticket-bg: #18111F;
-  --ticket-border: rgba(255, 255, 255, 0.12);
+  --marigold-ink: #111114;
+  --chutney: #158052;
+  --chilli: #D7263D;
+  --ticket-bg: #FFFFFF;
+  --ticket-border: rgba(17, 17, 20, 0.12);
 }
 
 * {
