@@ -79,12 +79,18 @@ export function createUserMcpServer(service: CommerceService, userId: string): M
               try {
                 const menuQ = await service.getMenu(userId, r.id, {
                   query: parsed.query,
-                  maxPrice: parsed.maxPrice
+                  maxPrice: parsed.maxPrice,
+                  spicyMin: parsed.spicyMin,
+                  spicyMax: parsed.spicyMax
                 });
                 let safePool = menuQ.dishes.filter((d) => d.safeForUser);
                 if (safePool.length === 0 && parsed.query) {
                   // Query matched restaurant name/cuisine rather than dish name -> fallback to top safe dishes
-                  const full = await service.getMenu(userId, r.id, { maxPrice: parsed.maxPrice });
+                  const full = await service.getMenu(userId, r.id, {
+                    maxPrice: parsed.maxPrice,
+                    spicyMin: parsed.spicyMin,
+                    spicyMax: parsed.spicyMax
+                  });
                   safePool = full.dishes.filter((d) => d.safeForUser);
                 }
                 topSafeDishes = safePool
@@ -118,10 +124,36 @@ export function createUserMcpServer(service: CommerceService, userId: string): M
           })
         );
         if (restaurants.length === 0 && parsed.openOnly) {
+          // Check whether the city actually has open kitchens (ignoring narrow query/cuisine filters)
+          const openInCity = await service.searchRestaurants(userId, {
+            city: parsed.city,
+            openOnly: true,
+            limit: 20
+          });
+          if (openInCity.length === 0) {
+            return okResult({
+              count: 0,
+              restaurants: [],
+              cityOpenCount: 0,
+              note: `All restaurants in ${parsed.city ?? "your profile city"} are closed right now in IST (overnight 18:00–02:00 IST kitchens operate in Mumbai, Hyderabad, and Chennai). You can ask to search one of those cities or browse closed menus (openOnly: false).`
+            });
+          }
+          const openCuisines = [...new Set(openInCity.map((r) => r.cuisine))].join(", ");
           return okResult({
             count: 0,
             restaurants: [],
-            note: `No restaurants in ${parsed.city ?? "your profile city"} are open right now in IST (late-night 18:00–02:00 IST kitchens are available in Mumbai, Hyderabad, and Chennai). You can switch city or browse closed menus (openOnly: false), though closed restaurants cannot accept orders.`
+            cityOpenCount: openInCity.length,
+            availableOpenCuisinesInCity: openCuisines,
+            suggestedOpenAlternatives: openInCity.slice(0, 3).map((r) => ({
+              id: r.id,
+              name: r.name,
+              city: r.city,
+              cuisine: r.cuisine,
+              rating: r.rating,
+              etaMinutes: r.etaMinutes,
+              isOpenNow: r.isOpenNow
+            })),
+            note: `No open matches for those specific filters in ${parsed.city ?? "your profile city"}, BUT ${openInCity.length} kitchens ARE open right now serving: ${openCuisines}. Tell the user honestly and check suggestedOpenAlternatives (call get_menu on one if needed).`
           });
         }
         return okResult({ count: restaurants.length, restaurants });

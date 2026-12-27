@@ -265,7 +265,11 @@ function extractInlineRestaurants(trace: ToolTraceEntry[]): InlineRestaurantCard
   const searchEntry = [...trace].reverse().find((t) => t.toolName === "search_restaurants");
   if (!searchEntry) return [];
   const payload = parseTracePayload(searchEntry.outputSummary);
-  const rests = Array.isArray(payload?.restaurants) ? payload.restaurants : [];
+  const rests = Array.isArray(payload?.restaurants) && payload.restaurants.length > 0
+    ? payload.restaurants
+    : Array.isArray(payload?.suggestedOpenAlternatives)
+      ? payload.suggestedOpenAlternatives
+      : [];
   return rests
     .filter((r): r is Record<string, unknown> => Boolean(r && typeof r === "object"))
     .slice(0, 3)

@@ -463,4 +463,26 @@ describe("Commerce Service & Safety Kernel", () => {
     expect(previewHigh.requiresBudgetAck).toBe(false);
     expect(previewHigh.requiresHighValueAck).toBe(true);
   });
+
+  it("understands natural spice queries without falsely dropping matches while keeping exact restaurant misses strict", async () => {
+    const { service } = setup();
+    const { user } = await service.createEvalUserAndToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+      budget: 500
+    });
+
+    const spicyMatches = await service.searchRestaurants(user.id, {
+      query: "something spicy veg",
+      openOnly: true
+    });
+    expect(spicyMatches.length).toBeGreaterThan(0);
+
+    // Non-existent restaurant name ("Spice House 7") must NOT return bogus fuzzy hits
+    const missingHouse = await service.searchRestaurants(user.id, {
+      query: "Spice House 7"
+    });
+    expect(missingHouse).toHaveLength(0);
+  });
 });

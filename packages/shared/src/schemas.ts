@@ -93,6 +93,8 @@ export const searchRestaurantsInputSchema = z.object({
   vegOnly: z.boolean().optional(),
   jainOnly: z.boolean().optional(),
   maxPrice: z.number().int().positive().optional(),
+  spicyMin: z.number().int().min(0).max(5).optional(),
+  spicyMax: z.number().int().min(0).max(5).optional(),
   minRating: z.number().min(0).max(5).optional(),
   maxEtaMinutes: z.number().int().positive().optional(),
   openOnly: z.boolean().optional(),

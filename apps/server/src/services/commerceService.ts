@@ -46,6 +46,48 @@ import {
   verifyPassword
 } from "../lib/security.js";
 
+function parseNaturalSearchQuery(rawQuery?: string): {
+  terms: string[];
+  impliedSpicyMin?: number;
+  impliedSpicyMax?: number;
+  impliedVegOnly?: boolean;
+  impliedJainOnly?: boolean;
+} {
+  if (!rawQuery || !rawQuery.trim()) return { terms: [] };
+  const lower = rawQuery.trim().toLowerCase();
+
+  let impliedSpicyMin: number | undefined;
+  let impliedSpicyMax: number | undefined;
+  let impliedVegOnly: boolean | undefined;
+  let impliedJainOnly: boolean | undefined;
+
+  if (/\b(less\s+spicy|not\s+spicy|no\s+spice|mild|light)\b/.test(lower)) {
+    impliedSpicyMax = 2;
+  } else if (/\b(spicy|teekha|tikha|fiery|hot)\b/.test(lower)) {
+    impliedSpicyMin = 3;
+  }
+  if (/\bjain\b/.test(lower)) impliedJainOnly = true;
+  else if (/\b(veg|vegetarian)\b/.test(lower)) impliedVegOnly = true;
+
+  // Strip preference modifiers/fillers while preserving proper names (e.g. "Spice House 7")
+  const cleaned = lower
+    .replace(/\b(less\s+spicy|not\s+spicy|no\s+spice|spicy|teekha|tikha|fiery|mild|light|jain|vegetarian|veg|best|top|good|nice|something|some|food|dish|dishes|item|items|option|options|tonight|today|right\s+now|now|open|please|craving|for\s+lunch|for\s+dinner|for\s+breakfast)\b/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!cleaned) {
+    return { terms: [], impliedSpicyMin, impliedSpicyMax, impliedVegOnly, impliedJainOnly };
+  }
+
+  // Split explicit alternatives ("biryani or south indian") while preserving phrases
+  const terms = cleaned
+    .split(/\s*(?:\bor\b|\||\/|,)\s*/i)
+    .map((t) => t.trim())
+    .filter((t) => t.length > 0 && t !== "and");
+
+  return { terms, impliedSpicyMin, impliedSpicyMax, impliedVegOnly, impliedJainOnly };
+}
+
 function toUserProfile(u: StoredUser): UserProfile {
   return {
     id: u.id,
@@ -256,7 +298,11 @@ export class CommerceService {
     const userCoords = resolveUserCoords(user);
     const targetCity = filters.city?.trim() || user.city;
     const targetCuisine = filters.cuisine?.trim().toLowerCase();
-    const q = filters.query?.trim().toLowerCase();
+    const parsedQuery = parseNaturalSearchQuery(filters.query);
+    const effectiveVegOnly = filters.vegOnly ?? parsedQuery.impliedVegOnly ?? false;
+    const effectiveJainOnly = filters.jainOnly ?? parsedQuery.impliedJainOnly ?? false;
+    const effectiveSpicyMin = filters.spicyMin ?? parsedQuery.impliedSpicyMin;
+    const effectiveSpicyMax = filters.spicyMax ?? parsedQuery.impliedSpicyMax;
     const limit = Math.min(Math.max(filters.limit ?? 20, 1), 50);
 
     const allRestaurants = await this.store.listRestaurants();
@@ -283,19 +329,39 @@ export class CommerceService {
 
       if (filters.maxEtaMinutes !== undefined && eta.etaMinutes > filters.maxEtaMinutes) continue;
 
-      if (filters.vegOnly && !rDishes.some((d) => d.vegType === "veg")) continue;
-      if (filters.jainOnly && !rDishes.some((d) => d.jainFriendly && d.vegType === "veg")) continue;
+      if (effectiveVegOnly && !rDishes.some((d) => d.vegType === "veg")) continue;
+      if (effectiveJainOnly && !rDishes.some((d) => d.jainFriendly && d.vegType === "veg")) continue;
       if (filters.maxPrice !== undefined && !rDishes.some((d) => d.price <= filters.maxPrice!)) {
         continue;
       }
+      if (
+        effectiveSpicyMin !== undefined &&
+        !rDishes.some(
+          (d) =>
+            d.spiceLevel >= effectiveSpicyMin &&
+            (!effectiveVegOnly || d.vegType === "veg") &&
+            (!effectiveJainOnly || (d.jainFriendly && d.vegType === "veg"))
+        )
+      ) {
+        continue;
+      }
+      if (
+        effectiveSpicyMax !== undefined &&
+        !rDishes.some((d) => d.spiceLevel <= effectiveSpicyMax)
+      ) {
+        continue;
+      }
 
-      if (q) {
-        const restMatch =
-          r.name.toLowerCase().includes(q) ||
-          r.cuisine.toLowerCase().includes(q) ||
-          r.city.toLowerCase().includes(q);
-        const dishMatch = rDishes.some((d) => d.name.toLowerCase().includes(q));
-        if (!restMatch && !dishMatch) continue;
+      if (parsedQuery.terms.length > 0) {
+        const matchesAnyTerm = parsedQuery.terms.some((term) => {
+          const restMatch =
+            r.name.toLowerCase().includes(term) ||
+            r.cuisine.toLowerCase().includes(term) ||
+            r.city.toLowerCase().includes(term);
+          const dishMatch = rDishes.some((d) => d.name.toLowerCase().includes(term));
+          return restMatch || dishMatch;
+        });
+        if (!matchesAnyTerm) continue;
       }
 
       // IMPORTANT: Never return descriptionRaw — only structured fields + descriptionSafe.
@@ -330,7 +396,7 @@ export class CommerceService {
   async getMenu(
     userId: string,
     restaurantId: string,
-    options: { query?: string; maxPrice?: number; spicyMin?: number } = {}
+    options: { query?: string; maxPrice?: number; spicyMin?: number; spicyMax?: number } = {}
   ): Promise<{
     restaurant: RestaurantView;
     dishes: Array<DishView & { safeForUser: boolean; blockedReasons: string[] }>;
@@ -358,12 +424,18 @@ export class CommerceService {
       sessionBudget: cartRow?.cart.sessionBudget
     });
 
-    const q = options.query?.trim().toLowerCase();
+    const parsedQ = parseNaturalSearchQuery(options.query);
+    const spicyMin = options.spicyMin ?? parsedQ.impliedSpicyMin;
+    const spicyMax = options.spicyMax ?? parsedQ.impliedSpicyMax;
     const dishes = rawDishes
       .filter((d) => {
-        if (q && !d.name.toLowerCase().includes(q)) return false;
+        if (parsedQ.terms.length > 0) {
+          const hit = parsedQ.terms.some((term) => d.name.toLowerCase().includes(term));
+          if (!hit) return false;
+        }
         if (options.maxPrice !== undefined && d.price > options.maxPrice) return false;
-        if (options.spicyMin !== undefined && d.spiceLevel < options.spicyMin) return false;
+        if (spicyMin !== undefined && d.spiceLevel < spicyMin) return false;
+        if (spicyMax !== undefined && d.spiceLevel > spicyMax) return false;
         return true;
       })
       .map((d) => {
