@@ -55,6 +55,21 @@ flowchart TB
 - **Tier 3 (True Hybrid RAG User Memory):** Stores `user_memories` in Neon Postgres with both an HNSW-indexed `pgvector` `vector(64)` column (`embedding`) and a GIN-indexed `tsvector` column (`search_tsv`), fused in SQL using **Reciprocal Rank Fusion (RRF, $k=60$)** and weighted by confidence.
 - **Culinary Menu Hybrid RAG:** `hybridRag.ts` ranks open kitchens & dishes via dense concept vectors (bridging Hinglish/moods like `"teekha"` ↔ `"spicy"`, `"light"` ↔ `"healthy"`) + fuzzy trigram/lexical overlap via RRF, while keeping strict entity queries (`"Spice House 7"`) exact and **never vectorizing `description_raw`** (preventing RAG poisoning).
 
+## Data Model
+
+- **Catalog (`restaurants`, `dishes`):** Pre-seeded from dataset (`R001`–`R120`, `D0001`–`D3000`). Stores sanitized `description_safe`, `injection_flagged`, `injection_reasons`, IST `open_hours`, `veg_type`, `jain_friendly`, `spice_level` (`0..5`), and `allergens` + `allergens_known`.
+- **Users & Auth (`users`, `api_tokens`):** Bcrypt-hashed passwords, HMAC-SHA256 hashed bearer tokens (`token_hash`), `diet`, `allergens`, `city`, optional `default_budget` (`0` = no limit for web accounts; explicit budget for `/api/eval/token`), and `is_eval`.
+- **Carts & Atomic Confirmations (`carts`, `cart_items`, `order_confirmations`, `orders`, `order_items`):** Single-restaurant carts with server-side session tightening (`session_allergens`, `session_diet`, `session_budget`), 5-minute single-use confirmations bound to `(user_id, cart_hash, address, total)`, and clock-derived order lifecycle timestamps.
+- **3-Tier Context & Hybrid RAG (`chat_sessions`, `chat_messages`, `user_memories`):** Persistent `summary_json` + durable `gate_state_json`, hot message history, and `pgvector` (`vector(64)` HNSW) + generated `tsvector` (GIN) memory vectors.
+
+## Design Trade-Offs
+
+1. **Stateless per-request MCP vs. stateful MCP sessions:** Instantiating a fresh `McpServer` bound to `req.user.id` on every `POST /mcp` (`sessionIdGenerator: undefined`) adds negligible overhead while making cross-user session leakage impossible and surviving Render restarts cleanly.
+2. **Code-enforced `ConfirmationGate` vs. prompt-only guardrails:** Prompts can be bypassed by adversarial descriptions (`R041`) or model hallucinations, so `confirmationGate.ts` + transactional `WHERE used_at IS NULL` in Postgres guarantee confirmation cannot happen in the same turn or twice concurrently.
+3. **Deterministic 64-dim concept vectors (`pgvector` HNSW) + `tsvector` RRF vs. external embedding API:** Computing unit-normalized concept + trigram hashes in process avoids extra network hops and third-party embedding rate limits (`<20ms` Neon SQL CTE latency) while bridging Hinglish/typos cleanly; strict proper-noun guards keep `"Spice House 7"` exact.
+4. **60-second in-memory catalog cache vs. per-request Postgres scans:** Caching read-only static catalog rows trimmed multi-tool agent latency from `113s` down to `<10s` over cross-region Neon links while keeping all cart, confirmation, and order mutations 100% transactional in Postgres.
+5. **Groq `openai/gpt-oss-20b` + automatic 429 failover vs. single model:** Prioritizes fast tool-calling latency (~2.8s–9s) with automatic fallback across `qwen/qwen3.8-27b` and `openai/gpt-oss-120b` under free-tier throttling.
+
 ## ETA Assumptions
 
 - Straight-line Haversine distance × `1.25` road winding factor

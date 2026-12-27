@@ -89,13 +89,42 @@ npx @modelcontextprotocol/inspector
 ```
 Select **Streamable HTTP**, enter `http://localhost:4000/mcp`, add header `Authorization: Bearer twg_...`, and click **Connect**.
 
-### Automated Eval Token Contract
+### Automated Eval Token Contract & Test Logins
+- **Web App Test Login (no setup needed):** Visit https://twigygenie.vercel.app/login in any incognito window, click **Create account**, enter any email + 8+ char password, pick your city/diet/allergens on `/onboarding`, and immediately chat on `/chat` or generate a personal MCP token on `/connect`.
+- **Programmatic MCP / Eval Test Token:**
 ```bash
 curl -X POST https://twiggy-genie-server-ysck.onrender.com/api/eval/token \
   -H "Content-Type: application/json" \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
 Returns `{"token":"twg_..."}` bound to a fresh isolated user (also works at `http://localhost:4000/api/eval/token` locally).
+
+---
+
+## Feature Status & Verification
+
+| Requirement / Feature | Verification Method | Result |
+|---|---|---|
+| **M1** Auth & profile (`address`, `diet`, `allergens`, optional budget, per-user isolation) | Vitest (`commerceService.test.ts`) + Live Render `/api/auth/signup`, `/api/profile` | **Passing live** |
+| **M2** Commerce API (filters, IST hours + overnight `18:00–02:00`, distance ETA, clock-derived order lifecycle) | Vitest + Live Render E2E (`verify_full_live.mjs`) | **Passing live** |
+| **M3** Remote Streamable HTTP `/mcp` (`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order` + `update_cart_item`, `remove_from_cart`) | Vitest MCP client (`mcpServer.test.ts`) + Live Render `/mcp` + `/api/eval/token` | **Passing live** |
+| **M4** Genie Agent (multi-turn edits, clarifying questions, preview before confirm, code-enforced gate) | Vitest (`confirmationGate.test.ts`) + Live Render multi-turn chat (`"yeah bro confirm it"`) | **Passing live** |
+| **M5** Guardrails in code (allergens + synonyms + unknown blocked, diet rules, `> ₹2,000` ack, 8 prompt injections stripped, atomic single-use confirmation IDs) | Vitest (concurrent double-place & injection strip) + Live E2E | **Passing live** |
+| **M6** Reproducible eval script (`npm run eval`) | Executed 25 intents live against Neon + `/mcp` (`evals/results/latest.json`) | **15/15 completed passed; 0 constraint violations** *(10 infra errors noted below)* |
+| **G1** Streaming replies + readable tool trace | `POST /api/agent/stream` SSE tested on Render + Vercel `/chat` | **Passing live** |
+| **G2** Preference memory ("Your usual" + Hybrid RAG `pgvector` HNSW + `tsvector` GIN RRF) | Vitest (`hybridRag.test.ts`, `contextEngine.test.ts`) + Live Neon verification | **Passing live** |
+| **G3** Live order tracking pushed over SSE | `GET /api/orders/:id/stream` + Floating diagonal card & Order Cycle modal on Vercel | **Passing live** *(automated Chrome DevTools screenshot blocked locally; routes & SSE verified)* |
+| **Bonus** Voice input/TTS, Hinglish + semantic typo search, IST time-of-day greetings | Hybrid RAG typo `"biriyani"` + Hinglish tests live; Web Speech API auto-hides if browser unsupported | **Passing live** |
+
+---
+
+## AI Usage Log
+
+- **Tools used:** Antigravity agentic coding workflow (`npm`, TypeScript, Drizzle, Vercel AI SDK v7, Official MCP TypeScript SDK `@modelcontextprotocol/sdk`).
+- **How AI was verified:**
+  1. Inspected real dataset files before coding (`spice_level: 0..5`, `price_band: 1..3`, 8 prompt-injected descriptions, 0 Bengaluru Biryani kitchens, and 0 dish names containing `"spicy"`).
+  2. Verified current installed SDK APIs (`@modelcontextprotocol/sdk@1.32.3`, `ai@7.1.20`, `@ai-sdk/mcp@2.0.122`) rather than guessing.
+  3. Audited and fixed real bugs caught during live runs: batched Neon `seed.ts` upserts (`16s`), 60s read-only catalog cache, Groq `openai/gpt-oss-20b` + 429 failover chain, `pendingConfirmationId` + live cart injection into system prompt so Turn-2 `"yes"` succeeds cleanly, and Hybrid RAG (`pgvector` + `tsvector` + RRF) so `"spicy"`/`"teekha"`/`"biriyani"` resolve reliably without poisoning.
 
 ---
 
