@@ -26,7 +26,7 @@ import {
   X
 } from "lucide-react";
 import { SpiceMeter, VegMark } from "@/components/Marks";
-import { OrderCycleTracker } from "@/components/OrderCycleTracker";
+import { FloatingCornerOrderCard, OrderCycleTracker } from "@/components/OrderCycleTracker";
 import { SafetyReceipt } from "@/components/SafetyReceipt";
 import { API_URL, apiFetch, ApiError, getStoredToken } from "@/lib/api";
 import type { CartView, OrderView, ToolTraceEntry, TurnGateState, VegType } from "@/lib/types";
@@ -335,6 +335,7 @@ export default function ChatPage() {
   const [busy, setBusy] = useState(false);
   const [constraintsEnabled, setConstraintsEnabled] = useState(true);
   const [addedId, setAddedId] = useState<string | null>(null);
+  const [orderModalOpen, setOrderModalOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [expandedTrace, setExpandedTrace] = useState<Record<string, boolean>>({});
@@ -434,6 +435,15 @@ export default function ChatPage() {
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [messages, busy, placedOrder]);
+
+  useEffect(() => {
+    if (!orderModalOpen) return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") setOrderModalOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [orderModalOpen]);
 
   function toggleVoiceInput() {
     if (listening && recRef.current) {
@@ -552,7 +562,11 @@ export default function ChatPage() {
           } else if (eventName === "tool-result") {
             if (payload.toolName === "add_to_cart") {
               const p = parseTracePayload(payload.outputSummary);
-              if (p?.added === true) setPlacedOrder(null);
+              if (p?.added === true) {
+                setPlacedOrder((prev) =>
+                  prev && (prev.status === "DELIVERED" || prev.status === "CANCELLED") ? null : prev
+                );
+              }
             }
             setMessages((prev) =>
               prev.map((m) => {
@@ -590,7 +604,9 @@ export default function ChatPage() {
               setPlacedOrder(updatedOrder);
               void loadUsuals();
             } else if (payload.cart?.items?.length > 0) {
-              setPlacedOrder(null);
+              setPlacedOrder((prev) =>
+                prev && (prev.status === "DELIVERED" || prev.status === "CANCELLED") ? null : prev
+              );
             }
             setMessages((prev) =>
               prev.map((m) => {
@@ -661,7 +677,9 @@ export default function ChatPage() {
         method: "POST",
         body: JSON.stringify({ dishId, quantity: 1 })
       });
-      setPlacedOrder(null);
+      setPlacedOrder((prev) =>
+        prev && (prev.status === "DELIVERED" || prev.status === "CANCELLED") ? null : prev
+      );
       setCart(res.cart);
       setAddedId(dishId);
       window.setTimeout(() => setAddedId(null), 1200);
@@ -778,6 +796,7 @@ export default function ChatPage() {
   }
 
   function handleDismissOrder() {
+    setOrderModalOpen(false);
     setPlacedOrder(null);
   }
 
@@ -795,7 +814,6 @@ export default function ChatPage() {
   const receiptProps = {
     cart,
     gateState,
-    placedOrder,
     busy,
     constraintsEnabled,
     onToggleConstraints: () => void handleToggleConstraints(),
@@ -804,13 +822,11 @@ export default function ChatPage() {
     onPreview: () => void handleDirectPreview(),
     onConfirmOrder: () => void handleDirectConfirm(),
     onAckOverBudget: () => void handleDirectPreview({ ackOverBudget: true }),
-    onAckHighValue: () => void handleDirectPreview({ ackHighValue: true, ackOverBudget: true }),
-    onCancelOrder: (id: string) => void handleCancelOrder(id),
-    onDismissOrder: handleDismissOrder
+    onAckHighValue: () => void handleDirectPreview({ ackHighValue: true, ackOverBudget: true })
   };
 
   return (
-    <div className="relative mx-auto flex min-h-[calc(100dvh-4.5rem)] max-w-[1380px] flex-col justify-between px-5 pt-1 pb-4 md:px-8 lg:h-[calc(100dvh-4.5rem)] lg:overflow-hidden">
+    <div className="relative mx-auto flex min-h-[calc(100dvh-4.5rem)] max-w-[1380px] flex-col justify-between px-5 pt-1 pb-4 md:px-8 lg:h-[calc(100dvh-4.5rem)]">
       {/* Main split area: Left hero/chat + Right fixed-width 395px Safety Receipt */}
       <div className="grid min-h-0 flex-1 items-center gap-6 lg:grid-cols-[minmax(0,1fr)_395px] lg:gap-10">
         <section className="flex h-full min-h-0 flex-col">
@@ -1113,17 +1129,6 @@ export default function ChatPage() {
                   </div>
                 ))}
 
-                {placedOrder && (
-                  <div className="anim-msg glass-card rounded-2xl p-4 lg:hidden">
-                    <OrderCycleTracker
-                      order={placedOrder}
-                      compact
-                      busy={busy}
-                      onCancel={(id) => void handleCancelOrder(id)}
-                      onNewOrder={handleDismissOrder}
-                    />
-                  </div>
-                )}
               </div>
             )}
           </div>
@@ -1206,13 +1211,36 @@ export default function ChatPage() {
           </div>
         </section>
 
-        {/* Right: Taller Warm Glass Safety Receipt vertically centered top-to-bottom */}
+        {/* Right: Warm Glass Safety Receipt + diagonal corner floating Order Card */}
         <div className="hidden lg:flex lg:h-full lg:items-center lg:py-4">
-          <div className="h-full max-h-[580px] w-full overflow-y-auto rounded-3xl">
-            <SafetyReceipt {...receiptProps} />
+          <div className="relative h-full max-h-[580px] w-full">
+            <div className="h-full w-full overflow-y-auto rounded-3xl">
+              <SafetyReceipt {...receiptProps} />
+            </div>
+
+            {placedOrder && (
+              <div className="pointer-events-none absolute -top-6 -right-3 z-20">
+                <FloatingCornerOrderCard
+                  order={placedOrder}
+                  onClick={() => setOrderModalOpen(true)}
+                  className="pointer-events-auto"
+                />
+              </div>
+            )}
           </div>
         </div>
       </div>
+
+      {/* Mobile floating diagonal corner order stub above cart bar */}
+      {placedOrder && (
+        <div className="fixed right-4 bottom-20 z-30 lg:hidden">
+          <FloatingCornerOrderCard
+            order={placedOrder}
+            onClick={() => setOrderModalOpen(true)}
+            className="w-[215px] -rotate-2"
+          />
+        </div>
+      )}
 
       {/* Mobile sticky cart bar */}
       <button
@@ -1223,14 +1251,53 @@ export default function ChatPage() {
       >
         <span className="inline-flex items-center gap-2">
           <ReceiptText className="h-4 w-4" />
-          {placedOrder && (!cart || cart.items.length === 0)
-            ? `Order Cycle · ${placedOrder.status.replaceAll("_", " ")}`
-            : `Safety Receipt (${cart?.items.reduce((s, i) => s + i.quantity, 0) ?? 0})`}
+          Safety Receipt ({cart?.items.reduce((s, i) => s + i.quantity, 0) ?? 0})
         </span>
-        <span className="tabular-nums">
-          ₹{placedOrder && (!cart || cart.items.length === 0) ? placedOrder.total : cart?.total ?? 0}
-        </span>
+        <span className="tabular-nums">₹{cart?.total ?? 0}</span>
       </button>
+
+      {/* Full-screen centered blurred Order Simulation Cycle Modal */}
+      {placedOrder && orderModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Live order simulation cycle"
+          onClick={() => setOrderModalOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xl"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="anim-modal-zoom glass-card relative max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-3xl p-6 shadow-2xl md:p-8"
+          >
+            <div className="mb-4 flex items-center justify-between">
+              <p className="text-[11px] font-semibold tracking-[0.16em] uppercase" style={{ color: "var(--ink-muted)" }}>
+                Live Order Simulation Cycle
+              </p>
+              <button
+                type="button"
+                onClick={() => setOrderModalOpen(false)}
+                aria-label="Minimize to floating corner card"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full border transition-colors hover:border-white/35"
+                style={{ borderColor: "var(--border)", color: "var(--ink-muted)" }}
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <OrderCycleTracker
+              order={placedOrder}
+              busy={busy}
+              onCancel={(id) => void handleCancelOrder(id)}
+              onNewOrder={handleDismissOrder}
+              dismissLabel={
+                placedOrder.status === "DELIVERED" || placedOrder.status === "CANCELLED"
+                  ? "Done & clear card"
+                  : "Hide order card"
+              }
+            />
+          </div>
+        </div>
+      )}
 
       {sheetOpen && (
         <div className="fixed inset-0 z-50 flex items-end bg-black/65 backdrop-blur-xs lg:hidden">

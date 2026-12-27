@@ -7,6 +7,7 @@ import {
   ChefHat,
   Clock,
   Flame,
+  Maximize2,
   PackageCheck,
   Plus,
   ReceiptText,
@@ -14,7 +15,7 @@ import {
 } from "lucide-react";
 import type { OrderView } from "@/lib/types";
 
-const CYCLE_STAGES = [
+export const CYCLE_STAGES = [
   { key: "PLACED", label: "Placed", icon: ReceiptText },
   { key: "ACCEPTED", label: "Accepted", icon: ChefHat },
   { key: "PREPARING", label: "Preparing", icon: Flame },
@@ -22,15 +23,15 @@ const CYCLE_STAGES = [
   { key: "DELIVERED", label: "Delivered", icon: PackageCheck }
 ] as const;
 
-function getNextStageInfo(order: OrderView, nowMs: number): string {
+export function getNextStageInfo(order: OrderView, nowMs: number): string {
   if (order.status === "CANCELLED") return "Order cancelled";
   if (order.status === "DELIVERED") return "Delivered safely";
 
   const targets: Array<{ label: string; at: string; step: OrderView["status"] }> = [
-    { label: "Kitchen accepts", at: order.acceptedAt, step: "PLACED" },
-    { label: "Kitchen prepares", at: order.preparingAt, step: "ACCEPTED" },
-    { label: "Rider picks up", at: order.outForDeliveryAt, step: "PREPARING" },
-    { label: "Arrives at door", at: order.deliveredAt, step: "OUT_FOR_DELIVERY" }
+    { label: "Accepts", at: order.acceptedAt, step: "PLACED" },
+    { label: "Prepares", at: order.preparingAt, step: "ACCEPTED" },
+    { label: "Rider pickup", at: order.outForDeliveryAt, step: "PREPARING" },
+    { label: "Arrives", at: order.deliveredAt, step: "OUT_FOR_DELIVERY" }
   ];
 
   const current = targets.find((t) => t.step === order.status);
@@ -43,18 +44,39 @@ function getNextStageInfo(order: OrderView, nowMs: number): string {
   return secLeft > 0 ? `${current.label} in ${secLeft}s` : `${current.label} now…`;
 }
 
+function formatIstShort(iso: string): string {
+  return new Date(iso).toLocaleTimeString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: true
+  });
+}
+
+function getSimulationProgressPct(order: OrderView, nowMs: number): number {
+  if (order.status === "CANCELLED") return 0;
+  if (order.status === "DELIVERED") return 100;
+  const start = new Date(order.placedAt).getTime();
+  const end = new Date(order.deliveredAt).getTime();
+  if (end <= start) return 100;
+  return Math.max(6, Math.min(99, Math.round(((nowMs - start) / (end - start)) * 100)));
+}
+
 export function OrderCycleTracker({
   order,
   compact = false,
   busy = false,
   onCancel,
-  onNewOrder
+  onNewOrder,
+  dismissLabel = "Start new order"
 }: {
   order: OrderView;
   compact?: boolean;
   busy?: boolean;
   onCancel?: (orderId: string) => void;
   onNewOrder?: () => void;
+  dismissLabel?: string;
 }) {
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -68,30 +90,53 @@ export function OrderCycleTracker({
   const isDone = order.status === "DELIVERED";
   const isCancelled = order.status === "CANCELLED";
   const nextInfo = getNextStageInfo(order, nowMs);
+  const pct = getSimulationProgressPct(order, nowMs);
+
+  const stageTimes: Record<string, string> = {
+    PLACED: order.placedAt,
+    ACCEPTED: order.acceptedAt,
+    PREPARING: order.preparingAt,
+    OUT_FOR_DELIVERY: order.outForDeliveryAt,
+    DELIVERED: order.deliveredAt
+  };
 
   return (
     <div className={compact ? "space-y-3.5" : "space-y-5"}>
       {/* Stamp + header */}
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <span
-            className="stamp-sent inline-flex items-center gap-1.5 rounded-md border-2 px-2.5 py-0.5 font-display text-[11px] font-extrabold uppercase tracking-[0.12em]"
-            style={{
-              borderColor: isCancelled ? "var(--chilli)" : "var(--chutney)",
-              color: isCancelled ? "var(--chilli)" : "var(--chutney)"
-            }}
-          >
-            {isCancelled ? (
-              <>
-                <XCircle className="h-3 w-3" /> Cancelled
-              </>
-            ) : (
-              <>
-                <CheckCircle2 className="h-3 w-3" /> Sent to Kitchen
-              </>
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className="stamp-sent inline-flex items-center gap-1.5 rounded-md border-2 px-2.5 py-0.5 font-display text-[11px] font-extrabold uppercase tracking-[0.12em]"
+              style={{
+                borderColor: isCancelled ? "var(--chilli)" : "var(--chutney)",
+                color: isCancelled ? "var(--chilli)" : "var(--chutney)"
+              }}
+            >
+              {isCancelled ? (
+                <>
+                  <XCircle className="h-3 w-3" /> Cancelled
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="h-3 w-3" /> Sent to Kitchen
+                </>
+              )}
+            </span>
+            {!compact && order.demoSpeed > 1 && !isCancelled && (
+              <span
+                className="rounded-full border px-2.5 py-0.5 text-[10px] font-semibold tabular-nums"
+                style={{
+                  borderColor: "rgba(226,179,132,0.28)",
+                  backgroundColor: "rgba(226,179,132,0.08)",
+                  color: "var(--marigold)"
+                }}
+              >
+                {order.demoSpeed}× live cycle simulation
+              </span>
             )}
-          </span>
-          <p className={`mt-2 font-display font-bold ${compact ? "text-base" : "text-xl"}`}>
+          </div>
+          <p className={`mt-2 font-display font-bold ${compact ? "text-base" : "text-2xl"}`}>
             {order.restaurantName}
           </p>
           <p className="text-[11px] tabular-nums" style={{ color: "var(--ink-muted)" }}>
@@ -100,7 +145,7 @@ export function OrderCycleTracker({
         </div>
 
         <div className="text-right">
-          <p className={`font-display font-extrabold tabular-nums ${compact ? "text-lg" : "text-2xl"}`}>
+          <p className={`font-display font-extrabold tabular-nums ${compact ? "text-lg" : "text-3xl"}`}>
             ₹{order.total}
           </p>
           <p
@@ -115,25 +160,52 @@ export function OrderCycleTracker({
         </div>
       </div>
 
-      {/* 5-stage visual Order Cycle */}
+      {/* 5-stage visual Order Cycle Simulation */}
       {!isCancelled && (
         <div
-          className="rounded-2xl border p-3.5"
+          className="space-y-4 rounded-2xl border p-4"
           style={{
             borderColor: "var(--ticket-border)",
             backgroundColor: "rgba(255,255,255,0.025)"
           }}
         >
-          <div className="grid grid-cols-5 gap-1.5">
+          {/* Smooth continuous progress track */}
+          {!compact && (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-medium" style={{ color: "var(--ink-muted)" }}>
+                  Live simulation progress
+                </span>
+                <span className="font-bold tabular-nums" style={{ color: "var(--chutney)" }}>
+                  {pct}%
+                </span>
+              </div>
+              <div className="h-2 w-full overflow-hidden rounded-full" style={{ backgroundColor: "rgba(255,255,255,0.08)" }}>
+                <div
+                  className="h-full rounded-full transition-all duration-700"
+                  style={{
+                    width: `${pct}%`,
+                    background: "linear-gradient(90deg, var(--marigold) 0%, var(--chutney) 100%)"
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
             {CYCLE_STAGES.map((stage, idx) => {
               const Icon = stage.icon;
               const reached = idx <= activeIdx;
               const isCurrent = idx === activeIdx && !isDone;
+              const targetIso = stageTimes[stage.key];
+              const secLeft = targetIso
+                ? Math.max(0, Math.ceil((new Date(targetIso).getTime() - nowMs) / 1000))
+                : 0;
               return (
                 <div key={stage.key} className="flex flex-col items-center text-center">
                   <div
-                    className={`relative flex h-8 w-8 items-center justify-center rounded-full border transition-all duration-300 ${
-                      isCurrent ? "ring-2 ring-[var(--chutney)]/35" : ""
+                    className={`relative flex h-9 w-9 items-center justify-center rounded-full border transition-all duration-300 ${
+                      isCurrent ? "ring-4 ring-[var(--chutney)]/25" : ""
                     }`}
                     style={{
                       borderColor: reached ? "var(--chutney)" : "var(--border)",
@@ -149,7 +221,7 @@ export function OrderCycleTracker({
                         : "var(--ink-muted)"
                     }}
                   >
-                    <Icon className="h-3.5 w-3.5" />
+                    <Icon className="h-4 w-4" />
                   </div>
                   <div
                     className="mt-2 h-1 w-full rounded-full transition-colors duration-500"
@@ -163,6 +235,11 @@ export function OrderCycleTracker({
                   >
                     {stage.label}
                   </span>
+                  {!compact && targetIso && (
+                    <span className="mt-0.5 text-[9px] tabular-nums" style={{ color: "var(--ink-muted)" }}>
+                      {reached ? formatIstShort(targetIso) : secLeft > 0 ? `in ${secLeft}s` : "soon"}
+                    </span>
+                  )}
                 </div>
               );
             })}
@@ -187,19 +264,19 @@ export function OrderCycleTracker({
 
       {/* Contextual action bar */}
       {(order.canCancel || onNewOrder) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-dashed pt-3" style={{ borderColor: "var(--ticket-border)" }}>
           {order.canCancel && onCancel ? (
             <button
               type="button"
               disabled={busy}
               onClick={() => onCancel(order.id)}
-              className="rounded-full border px-3.5 py-1.5 text-[11px] font-semibold transition-colors hover:bg-[var(--chilli)]/10 disabled:opacity-45"
+              className="rounded-full border px-4 py-1.5 text-xs font-semibold transition-colors hover:bg-[var(--chilli)]/10 disabled:opacity-45"
               style={{ borderColor: "var(--chilli)", color: "var(--chilli)" }}
             >
               Cancel order
             </button>
           ) : (
-            <span className="text-[10px]" style={{ color: "var(--ink-muted)" }}>
+            <span className="text-[11px]" style={{ color: "var(--ink-muted)" }}>
               {isCancelled || isDone ? "Cycle complete" : "Preparing in kitchen — lock active"}
             </span>
           )}
@@ -209,14 +286,95 @@ export function OrderCycleTracker({
               type="button"
               disabled={busy}
               onClick={onNewOrder}
-              className="inline-flex items-center gap-1 rounded-full border px-3.5 py-1.5 text-[11px] font-semibold transition-colors hover:border-[var(--marigold)]"
+              className="inline-flex items-center gap-1.5 rounded-full border px-4 py-1.5 text-xs font-semibold transition-colors hover:border-[var(--marigold)]"
               style={{ borderColor: "var(--border)", color: "var(--ink)" }}
             >
-              <Plus className="h-3 w-3" /> Start new order
+              <Plus className="h-3.5 w-3.5" /> {dismissLabel}
             </button>
           )}
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Compact tilted card designed to float diagonally half-sticking off the corner
+ * of the Safety Receipt box; clicking it opens the centered full-screen simulation modal.
+ */
+export function FloatingCornerOrderCard({
+  order,
+  onClick,
+  className = ""
+}: {
+  order: OrderView;
+  onClick: () => void;
+  className?: string;
+}) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (order.status === "DELIVERED" || order.status === "CANCELLED") return;
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [order.status]);
+
+  const activeIdx = CYCLE_STAGES.findIndex((s) => s.key === order.status);
+  const isCancelled = order.status === "CANCELLED";
+  const isDone = order.status === "DELIVERED";
+  const accent = isCancelled ? "var(--chilli)" : "var(--chutney)";
+  const nextInfo = getNextStageInfo(order, nowMs);
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={`Open live order cycle for ${order.restaurantName}`}
+      className={`anim-corner-peek group w-[238px] origin-bottom-left rotate-[6deg] rounded-2xl border p-3.5 text-left shadow-2xl backdrop-blur-2xl transition-all duration-200 hover:-translate-y-1 hover:rotate-[2deg] hover:scale-[1.03] focus-visible:ring-2 ${className}`}
+      style={{
+        borderColor: isCancelled ? "rgba(240,108,120,0.45)" : "rgba(56,201,133,0.42)",
+        background:
+          "linear-gradient(140deg, rgba(29,24,22,0.92) 0%, rgba(20,17,16,0.96) 65%, rgba(36,28,22,0.95) 100%)",
+        boxShadow: isCancelled
+          ? "0 18px 40px -12px rgba(240,108,120,0.3), inset 0 1px 0 rgba(255,255,255,0.14)"
+          : "0 18px 42px -12px rgba(56,201,133,0.28), 0 10px 28px -8px rgba(0,0,0,0.85), inset 0 1px 0 rgba(255,235,214,0.18)"
+      }}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1.5 text-[10px] font-extrabold tracking-[0.1em] uppercase" style={{ color: accent }}>
+          {!isDone && !isCancelled && <span className="h-1.5 w-1.5 animate-ping rounded-full" style={{ backgroundColor: accent }} />}
+          {order.status.replaceAll("_", " ")}
+        </span>
+        <span
+          className="inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9px] font-semibold transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+          style={{ backgroundColor: "rgba(255,255,255,0.08)", color: "var(--marigold)" }}
+        >
+          <Maximize2 className="h-2.5 w-2.5" /> Cycle
+        </span>
+      </div>
+
+      <p className="mt-1.5 truncate font-display text-xs font-bold text-white">
+        {order.restaurantName}
+      </p>
+
+      <div className="mt-1 flex items-center justify-between gap-2 text-[11px] tabular-nums">
+        <span style={{ color: "var(--ink-muted)" }}>{nextInfo}</span>
+        <span className="font-display font-extrabold text-white">₹{order.total}</span>
+      </div>
+
+      {!isCancelled && (
+        <div className="mt-2.5 grid grid-cols-5 gap-1">
+          {CYCLE_STAGES.map((st, idx) => (
+            <div
+              key={st.key}
+              className="h-1 rounded-full transition-colors duration-300"
+              style={{
+                backgroundColor: idx <= activeIdx ? accent : "rgba(255,255,255,0.12)"
+              }}
+            />
+          ))}
+        </div>
+      )}
+    </button>
   );
 }

@@ -12,14 +12,12 @@ import {
   ShieldCheck,
   Trash2
 } from "lucide-react";
-import type { CartView, OrderView, TurnGateState } from "@/lib/types";
+import type { CartView, TurnGateState } from "@/lib/types";
 import { VegMark } from "./Marks";
-import { OrderCycleTracker } from "./OrderCycleTracker";
 
 interface SafetyReceiptProps {
   cart: CartView | null;
   gateState?: TurnGateState;
-  placedOrder?: OrderView | null;
   busy?: boolean;
   constraintsEnabled?: boolean;
   onToggleConstraints?: () => void;
@@ -29,14 +27,11 @@ interface SafetyReceiptProps {
   onConfirmOrder?: () => void;
   onAckOverBudget?: () => void;
   onAckHighValue?: () => void;
-  onCancelOrder?: (orderId: string) => void;
-  onDismissOrder?: () => void;
 }
 
 export function SafetyReceipt({
   cart,
   gateState,
-  placedOrder,
   busy = false,
   constraintsEnabled = true,
   onToggleConstraints,
@@ -45,9 +40,7 @@ export function SafetyReceipt({
   onPreview,
   onConfirmOrder,
   onAckOverBudget,
-  onAckHighValue,
-  onCancelOrder,
-  onDismissOrder
+  onAckHighValue
 }: SafetyReceiptProps) {
   const hasBudgetCap = Boolean(cart && cart.effectiveBudget > 0);
   const budgetPct =
@@ -56,7 +49,6 @@ export function SafetyReceipt({
       : 0;
   const overBudget = Boolean(cart && hasBudgetCap && cart.total > cart.effectiveBudget);
   const hasBlock = cart ? cart.checks.some((c) => c.status === "blocked") : false;
-  const trackingActiveOrder = Boolean(placedOrder && (!cart || cart.items.length === 0));
 
   return (
     <aside
@@ -68,13 +60,13 @@ export function SafetyReceipt({
       <div className="flex items-start justify-between gap-3 px-5 pt-5 pb-3.5">
         <div>
           <p className="text-[11px] font-medium tracking-[0.14em] uppercase" style={{ color: "var(--ink-muted)" }}>
-            {trackingActiveOrder ? "Live Kitchen Cycle" : "Kitchen Order Ticket"}
+            Kitchen Order Ticket
           </p>
           <div className="mt-1 flex items-center gap-2">
             <h2 className="font-display text-xl font-bold leading-tight">
-              {trackingActiveOrder ? "Order Tracker" : "Safety Receipt"}
+              Safety Receipt
             </h2>
-            {hasBlock && !trackingActiveOrder ? (
+            {hasBlock ? (
               <ShieldAlert className="h-4.5 w-4.5" style={{ color: "var(--chilli)" }} />
             ) : (
               <span
@@ -106,17 +98,9 @@ export function SafetyReceipt({
         )}
       </div>
 
-      {/* Body: morphs into OrderCycleTracker on confirm, or active Cart Ticket, or Blank */}
+      {/* Body */}
       <div className="flex flex-1 flex-col space-y-3.5 px-5 pb-5">
-        {trackingActiveOrder && placedOrder ? (
-          <OrderCycleTracker
-            order={placedOrder}
-            compact
-            busy={busy}
-            onCancel={onCancelOrder}
-            onNewOrder={onDismissOrder}
-          />
-        ) : !cart || cart.items.length === 0 ? (
+        {!cart || cart.items.length === 0 ? (
           <div
             className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed px-5 py-10 text-center"
             style={{ borderColor: "var(--ticket-border)", backgroundColor: "rgba(255,255,255,0.02)" }}

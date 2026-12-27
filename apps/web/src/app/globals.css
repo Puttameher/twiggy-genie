@@ -243,6 +243,15 @@ h1, h2, h3, h4, .font-display {
   0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(226, 179, 132, 0.4); }
   50% { transform: scale(1.06); box-shadow: 0 0 0 16px rgba(226, 179, 132, 0); }
 }
+@keyframes corner-peek-in {
+  0% { opacity: 0; transform: translate(16px, -16px) scale(0.84) rotate(13deg); }
+  70% { opacity: 1; transform: translate(-2px, 2px) scale(1.02) rotate(5deg); }
+  100% { opacity: 1; transform: translate(0, 0) scale(1) rotate(6deg); }
+}
+@keyframes modal-zoom-in {
+  0% { opacity: 0; transform: scale(0.92) translateY(14px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
 
 .anim-reveal {
   opacity: 0;
@@ -250,6 +259,12 @@ h1, h2, h3, h4, .font-display {
 }
 .anim-msg {
   animation: message-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.anim-corner-peek {
+  animation: corner-peek-in 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.anim-modal-zoom {
+  animation: modal-zoom-in 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 .anim-marquee {
   display: flex;
