@@ -559,7 +559,7 @@ export class CommerceService {
         restrictions,
         excludeDishId: dish.id,
         preferRestaurantId: cart.restaurantId ?? restaurant.id,
-        maxPrice: restrictions.budget
+        maxPrice: restrictions.budget > 0 ? restrictions.budget : undefined
       });
       return {
         added: false,
@@ -800,7 +800,7 @@ export class CommerceService {
               restrictions,
               excludeDishId: resolvedItems[0].dish.id,
               preferRestaurantId: restaurant?.id,
-              maxPrice: restrictions.budget
+              maxPrice: restrictions.budget > 0 ? restrictions.budget : undefined
             })
           : [];
       return {
@@ -1180,7 +1180,7 @@ export class CommerceService {
     for (const d of allDishes) {
       const rest = openCityRests.get(d.restaurantId);
       if (!rest) continue;
-      if (d.price > restrictions.budget) continue;
+      if (restrictions.budget > 0 && d.price > restrictions.budget) continue;
       if (!isDishAllowedByDiet(d, restrictions.diet)) continue;
       const ac = findAllergenConflicts(d, restrictions.allergens);
       if (ac.unknownBlocked || ac.conflicts.length > 0) continue;

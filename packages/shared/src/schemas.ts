@@ -25,7 +25,7 @@ export const userProfileSchema = z.object({
   lng: z.number().nullable(),
   diet: dietSchema,
   allergens: z.array(z.string()),
-  defaultBudget: z.number().int().positive().max(100000),
+  defaultBudget: z.number().int().min(0).max(100000),
   isEval: z.boolean().default(false)
 });
 
@@ -39,7 +39,13 @@ export const updateProfileInputSchema = z.object({
   lng: z.number().min(-180).max(180).nullable().optional(),
   diet: dietSchema.optional(),
   allergens: z.array(z.string().min(1).max(40)).max(30).optional(),
-  defaultBudget: z.number().int().min(50).max(100000).optional()
+  defaultBudget: z
+    .number()
+    .int()
+    .refine((v) => v === 0 || (v >= 50 && v <= 100000), {
+      message: "Budget must be 0 (no limit) or between ₹50 and ₹100,000."
+    })
+    .optional()
 });
 
 export type UpdateProfileInput = z.infer<typeof updateProfileInputSchema>;
@@ -153,7 +159,7 @@ export const cartViewSchema = z.object({
   etaMinutes: z.number().int().nonnegative().nullable(),
   effectiveDiet: dietSchema,
   effectiveAllergens: z.array(z.string()),
-  effectiveBudget: z.number().int().positive(),
+  effectiveBudget: z.number().int().min(0).max(100000),
   sessionAllergens: z.array(z.string()),
   sessionDiet: dietSchema.nullable(),
   sessionBudget: z.number().int().positive().nullable(),
@@ -252,7 +258,13 @@ export const signupInputSchema = z.object({
   address: z.string().min(3).max(300).default("12 MG Road, Bengaluru"),
   diet: dietSchema.default("veg"),
   allergens: z.array(z.string()).default([]),
-  defaultBudget: z.number().int().min(50).max(100000).default(500)
+  defaultBudget: z
+    .number()
+    .int()
+    .refine((v) => v === 0 || (v >= 50 && v <= 100000), {
+      message: "Budget must be 0 (no limit) or between ₹50 and ₹100,000."
+    })
+    .default(0)
 });
 
 export const loginInputSchema = z.object({

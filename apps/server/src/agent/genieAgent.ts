@@ -1,6 +1,6 @@
 import { createMCPClient } from "@ai-sdk/mcp";
 import { generateText, stepCountIs, streamText, type LanguageModel, type ModelMessage, type ToolSet } from "ai";
-import type { UserProfile } from "@twiggy/shared";
+import type { CartView, UserProfile } from "@twiggy/shared";
 import {
   checkPlaceOrderGate,
   checkPreviewGate,
@@ -25,6 +25,7 @@ export interface AgentTurnInput {
   user: UserProfile;
   messages: ModelMessage[];
   priorGateState: TurnGateState;
+  cart?: CartView | null;
   signals?: UserTurnSignals;
   maxSteps?: number;
 }
@@ -81,6 +82,22 @@ function parseToolPayload(output: unknown): Record<string, unknown> | null {
 }
 
 function buildFallbackFromTrace(toolTrace: ToolTraceEntry[]): string {
+  const placeEntry = [...toolTrace].reverse().find((t) => t.toolName === "place_order");
+  if (placeEntry) {
+    const payload = parseToolPayload(placeEntry.outputSummary);
+    if (payload && typeof payload.id === "string" && payload.status) {
+      return `Sent to kitchen! Order **${payload.id}** at **${String(payload.restaurantName ?? "kitchen")}** (₹${String(payload.total ?? "")}) is now **${String(payload.status)}**. Watch the live Order Cycle tracker on your ticket.`;
+    }
+  }
+
+  const cancelEntry = [...toolTrace].reverse().find((t) => t.toolName === "cancel_order");
+  if (cancelEntry) {
+    const payload = parseToolPayload(cancelEntry.outputSummary);
+    if (payload?.status === "CANCELLED") {
+      return `Order **${String(payload.id ?? "")}** has been cancelled.`;
+    }
+  }
+
   const menuEntry = [...toolTrace].reverse().find((t) => t.toolName === "get_menu");
   if (menuEntry) {
     const payload = parseToolPayload(menuEntry.outputSummary);
@@ -132,12 +149,17 @@ function buildFallbackFromTrace(toolTrace: ToolTraceEntry[]): string {
     }
   }
 
-  const addEntry = [...toolTrace].reverse().find((t) => t.toolName === "add_to_cart");
+  const addEntry = [...toolTrace].reverse().find((t) => t.toolName === "add_to_cart" || t.toolName === "update_cart_item" || t.toolName === "remove_from_cart");
   if (addEntry) {
     const payload = parseToolPayload(addEntry.outputSummary);
-    if (payload?.added === true) {
-      const cart = payload.cart as { total?: number; restaurantName?: string } | undefined;
+    const cart = (payload?.cart ?? payload) as { total?: number; restaurantName?: string; items?: unknown[] } | undefined;
+    if (addEntry.toolName === "add_to_cart" && payload?.added === true) {
       return `Added to your Safety Receipt${cart?.restaurantName ? ` from **${cart.restaurantName}**` : ""}. Current total: **₹${cart?.total ?? 0}**.`;
+    }
+    if (addEntry.toolName !== "add_to_cart" && cart && typeof cart.total === "number") {
+      return cart.total === 0
+        ? "Cleared that item — your cart is now empty."
+        : `Updated your cart at **${cart.restaurantName ?? "kitchen"}**. Current total: **₹${cart.total}**.`;
     }
   }
 
@@ -372,7 +394,10 @@ export async function streamGenieTurn(
       try {
         const result = streamText({
           model: candidate.model,
-          system: buildGenieSystemPrompt(input.user),
+          system: buildGenieSystemPrompt(input.user, {
+            cart: input.cart,
+            gateState: input.priorGateState
+          }),
           messages: input.messages,
           tools: streamingTools,
           stopWhen: stepCountIs(input.maxSteps ?? 10)
@@ -483,7 +508,10 @@ export async function runGenieTurn(input: AgentTurnInput): Promise<AgentTurnOutp
       try {
         const result = await generateText({
           model: candidate.model,
-          system: buildGenieSystemPrompt(input.user),
+          system: buildGenieSystemPrompt(input.user, {
+            cart: input.cart,
+            gateState: input.priorGateState
+          }),
           messages: input.messages,
           tools,
           stopWhen: stepCountIs(input.maxSteps ?? 10)

@@ -15,6 +15,7 @@ import {
   MicOff,
   Plus,
   ReceiptText,
+  RotateCcw,
   Send,
   ShieldBan,
   Sparkles,
@@ -25,6 +26,7 @@ import {
   X
 } from "lucide-react";
 import { SpiceMeter, VegMark } from "@/components/Marks";
+import { OrderCycleTracker } from "@/components/OrderCycleTracker";
 import { SafetyReceipt } from "@/components/SafetyReceipt";
 import { API_URL, apiFetch, ApiError, getStoredToken } from "@/lib/api";
 import type { CartView, OrderView, ToolTraceEntry, TurnGateState, VegType } from "@/lib/types";
@@ -71,8 +73,6 @@ interface SuggestionItem {
   orderCount?: number;
 }
 
-const ORDER_STEPS = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"] as const;
-
 function getIstGreeting(): { prefix: string; accent: string; suffix: string; quote: string } {
   const hourStr = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Kolkata",
@@ -86,7 +86,7 @@ function getIstGreeting(): { prefix: string; accent: string; suffix: string; quo
       prefix: "Good morning — what's",
       accent: "fresh",
       suffix: "today?",
-      quote: "Crisp dosas, healthy bowls, and breakfast picks screened for your safety."
+    quote: "Crisp dosas, healthy bowls, and breakfast picks screened for your diet & allergens."
     };
   }
   if (h >= 12 && h < 17) {
@@ -94,7 +94,7 @@ function getIstGreeting(): { prefix: string; accent: string; suffix: string; quo
       prefix: "What sounds right for",
       accent: "lunch",
       suffix: "today?",
-      quote: "Balanced meals and fast midday deliveries checked against your budget."
+      quote: "Balanced meals and fast midday deliveries tailored to your cravings."
     };
   }
   if (h >= 17 && h < 20) {
@@ -110,7 +110,7 @@ function getIstGreeting(): { prefix: string; accent: string; suffix: string; quo
       prefix: "What are you",
       accent: "craving",
       suffix: "tonight?",
-      quote: "Ask in English or Hinglish. Every allergen, diet, and price check runs live."
+      quote: "Ask in English or Hinglish. Every allergen, diet, and kitchen hour check runs live."
     };
   }
   return {
@@ -126,21 +126,21 @@ const PROMPT_CARDS = [
     icon: Flame,
     accent: "var(--chilli)",
     line1: "Something spicy",
-    line2: "under ₹300, no peanuts",
-    prompt: "Order something spicy under ₹300, no peanuts"
+    line2: "bold heat, no peanuts",
+    prompt: "Show me spicy dishes open right now, no peanuts"
   },
   {
     icon: Leaf,
     accent: "var(--chutney)",
     line1: "Kuch teekha veg",
-    line2: "mangwa do ₹300 ke andar",
-    prompt: "Kuch teekha veg mangwa do ₹300 ke andar"
+    line2: "batao aaj dinner ke liye",
+    prompt: "Kuch teekha veg batao aaj dinner ke liye"
   },
   {
     icon: Star,
     accent: "var(--marigold)",
-    line1: "Show me open",
-    line2: "Jain options nearby",
+    line1: "Open Jain picks",
+    line2: "fresh & high rated nearby",
     prompt: "Show me open Jain options nearby"
   }
 ];
@@ -177,27 +177,88 @@ function parseTracePayload(output: unknown): Record<string, unknown> | null {
   return obj;
 }
 
-function extractInlineDishes(trace: ToolTraceEntry[]): InlineDishCard[] {
-  const menuEntry = [...trace].reverse().find((t) => t.toolName === "get_menu");
-  if (!menuEntry) return [];
-  const payload = parseTracePayload(menuEntry.outputSummary);
-  const rest = payload?.restaurant as { name?: string; etaMinutes?: number } | undefined;
-  const dishes = Array.isArray(payload?.dishes) ? payload.dishes : [];
-  return dishes
-    .filter((d): d is Record<string, unknown> => Boolean(d && typeof d === "object"))
-    .filter((d) => d.safeForUser !== false)
-    .slice(0, 3)
-    .map((d) => ({
-      id: String(d.id),
-      name: String(d.name),
-      restaurantName: rest?.name,
-      price: Number(d.price),
-      vegType: (d.vegType as VegType) ?? "veg",
-      jainFriendly: Boolean(d.jainFriendly),
-      spiceLevel: Number(d.spiceLevel ?? 0),
-      etaMinutes: rest?.etaMinutes,
-      safeForUser: d.safeForUser !== false
-    }));
+function extractInlineDishes(trace: ToolTraceEntry[], assistantText = ""): InlineDishCard[] {
+  if (trace.some((t) => t.toolName === "place_order")) return [];
+
+  const byId = new Map<string, InlineDishCard>();
+
+  for (const t of trace) {
+    const payload = parseTracePayload(t.outputSummary);
+    if (!payload) continue;
+
+    if (t.toolName === "get_menu") {
+      const rest = payload.restaurant as { name?: string; etaMinutes?: number } | undefined;
+      const dishes = Array.isArray(payload.dishes) ? payload.dishes : [];
+      for (const d of dishes) {
+        if (!d || typeof d !== "object") continue;
+        const rec = d as Record<string, unknown>;
+        if (rec.safeForUser === false) continue;
+        const id = String(rec.id);
+        byId.set(id, {
+          id,
+          name: String(rec.name),
+          restaurantName: rest?.name,
+          price: Number(rec.price),
+          vegType: (rec.vegType as VegType) ?? "veg",
+          jainFriendly: Boolean(rec.jainFriendly),
+          spiceLevel: Number(rec.spiceLevel ?? 0),
+          etaMinutes: rest?.etaMinutes,
+          safeForUser: true
+        });
+      }
+    } else if (t.toolName === "search_restaurants") {
+      const rests = Array.isArray(payload.restaurants) ? payload.restaurants : [];
+      for (const r of rests) {
+        if (!r || typeof r !== "object") continue;
+        const rr = r as Record<string, unknown>;
+        const top = Array.isArray(rr.topSafeDishes) ? rr.topSafeDishes : [];
+        for (const d of top) {
+          if (!d || typeof d !== "object") continue;
+          const rec = d as Record<string, unknown>;
+          const id = String(rec.id);
+          if (!byId.has(id)) {
+            byId.set(id, {
+              id,
+              name: String(rec.name),
+              restaurantName: String(rr.name ?? ""),
+              price: Number(rec.price),
+              vegType: (rec.vegType as VegType) ?? "veg",
+              jainFriendly: Boolean(rec.jainFriendly),
+              spiceLevel: Number(rec.spiceLevel ?? 0),
+              etaMinutes: typeof rr.etaMinutes === "number" ? rr.etaMinutes : undefined,
+              safeForUser: true
+            });
+          }
+        }
+      }
+    }
+  }
+
+  const all = [...byId.values()];
+  if (all.length === 0) return [];
+
+  const lowerText = assistantText.toLowerCase();
+  if (lowerText.length > 0) {
+    all.sort((a, b) => {
+      const aHit = lowerText.includes(a.name.toLowerCase()) || lowerText.includes(a.id.toLowerCase()) ? 1 : 0;
+      const bHit = lowerText.includes(b.name.toLowerCase()) || lowerText.includes(b.id.toLowerCase()) ? 1 : 0;
+      return bHit - aHit;
+    });
+  }
+
+  return all.slice(0, 3);
+}
+
+function extractOrderFromTrace(trace: ToolTraceEntry[]): OrderView | null {
+  const entry = [...trace]
+    .reverse()
+    .find((t) => t.toolName === "place_order" || t.toolName === "cancel_order");
+  if (!entry) return null;
+  const payload = parseTracePayload(entry.outputSummary);
+  if (payload && typeof payload.id === "string" && typeof payload.status === "string" && Array.isArray(payload.items)) {
+    return payload as unknown as OrderView;
+  }
+  return null;
 }
 
 function extractInlineRestaurants(trace: ToolTraceEntry[]): InlineRestaurantCard[] {
@@ -278,6 +339,7 @@ export default function ChatPage() {
   const [ttsSupported, setTtsSupported] = useState(false);
   const [listening, setListening] = useState(false);
   const [speakReplies, setSpeakReplies] = useState(false);
+  const resetGateNextRef = useRef(false);
   const recRef = useRef<SpeechRecLike | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -299,6 +361,16 @@ export default function ChatPage() {
     }
   }
 
+  async function loadActiveOrder() {
+    try {
+      const res = await apiFetch<{ orders: OrderView[] }>("/api/orders");
+      const active = res.orders.find((o) => o.status !== "DELIVERED" && o.status !== "CANCELLED");
+      if (active) setPlacedOrder(active);
+    } catch {
+      // non-fatal
+    }
+  }
+
   useEffect(() => {
     if (!getStoredToken()) {
       router.replace("/login");
@@ -313,6 +385,7 @@ export default function ChatPage() {
     setGreeting(getIstGreeting());
     void refreshCart();
     void loadUsuals();
+    void loadActiveOrder();
   }, [router]);
 
   // G3: SSE live order tracking
@@ -427,9 +500,11 @@ export default function ChatPage() {
         },
         body: JSON.stringify({
           messages: nextHistory.map((m) => ({ role: m.role, content: m.content })),
-          signals
+          signals,
+          resetGate: resetGateNextRef.current || undefined
         })
       });
+      resetGateNextRef.current = false;
 
       if (!res.ok || !res.body) {
         const fallbackText = await res.text();
@@ -471,6 +546,10 @@ export default function ChatPage() {
               )
             );
           } else if (eventName === "tool-result") {
+            if (payload.toolName === "add_to_cart") {
+              const p = parseTracePayload(payload.outputSummary);
+              if (p?.added === true) setPlacedOrder(null);
+            }
             setMessages((prev) =>
               prev.map((m) => {
                 if (m.id !== assistantId) return m;
@@ -488,7 +567,7 @@ export default function ChatPage() {
                   ...m,
                   streamingTools: (m.streamingTools ?? []).filter((t, i, arr) => i !== arr.indexOf(payload.toolName)),
                   toolTrace: nextTrace,
-                  inlineDishes: extractInlineDishes(nextTrace),
+                  inlineDishes: extractInlineDishes(nextTrace, m.content),
                   inlineRestaurants: extractInlineRestaurants(nextTrace)
                 };
               })
@@ -501,16 +580,25 @@ export default function ChatPage() {
           } else if (eventName === "done") {
             setGateState(payload.gateState);
             setCart(payload.cart);
+            const trace = (payload.toolTrace as ToolTraceEntry[]) ?? [];
+            const updatedOrder = extractOrderFromTrace(trace);
+            if (updatedOrder) {
+              setPlacedOrder(updatedOrder);
+              void loadUsuals();
+            } else if (payload.cart?.items?.length > 0) {
+              setPlacedOrder(null);
+            }
             setMessages((prev) =>
               prev.map((m) => {
                 if (m.id !== assistantId) return m;
-                const trace = (payload.toolTrace as ToolTraceEntry[]) ?? m.toolTrace ?? [];
+                const finalTrace = trace.length > 0 ? trace : m.toolTrace ?? [];
+                const textOut = (payload.text || m.content || "").trim() || "Pick one of the safe dishes below.";
                 return {
                   ...m,
-                  content: (payload.text || m.content || "").trim() || "Pick one of the safe dishes below.",
-                  toolTrace: trace,
-                  inlineDishes: extractInlineDishes(trace),
-                  inlineRestaurants: extractInlineRestaurants(trace),
+                  content: textOut,
+                  toolTrace: finalTrace,
+                  inlineDishes: extractInlineDishes(finalTrace, textOut),
+                  inlineRestaurants: extractInlineRestaurants(finalTrace),
                   streamingTools: [],
                   meta: `${payload.modelId} · ${(payload.latencyMs / 1000).toFixed(1)}s`
                 };
@@ -569,6 +657,7 @@ export default function ChatPage() {
         method: "POST",
         body: JSON.stringify({ dishId, quantity: 1 })
       });
+      setPlacedOrder(null);
       setCart(res.cart);
       setAddedId(dishId);
       window.setTimeout(() => setAddedId(null), 1200);
@@ -637,13 +726,11 @@ export default function ChatPage() {
     const SAVED_KEY = "twiggy_saved_constraints";
     try {
       if (constraintsEnabled) {
-        // Save current profile rules locally, then explicitly update profile via real REST API
         window.localStorage.setItem(
           SAVED_KEY,
           JSON.stringify({
             diet: cart.effectiveDiet,
-            allergens: cart.effectiveAllergens,
-            defaultBudget: cart.effectiveBudget
+            allergens: cart.effectiveAllergens
           })
         );
         await apiFetch("/api/profile", {
@@ -654,14 +741,13 @@ export default function ChatPage() {
       } else {
         const raw = window.localStorage.getItem(SAVED_KEY);
         const restored = raw
-          ? (JSON.parse(raw) as { diet: string; allergens: string[]; defaultBudget?: number })
+          ? (JSON.parse(raw) as { diet: string; allergens: string[] })
           : { diet: "veg", allergens: [] };
         await apiFetch("/api/profile", {
           method: "PATCH",
           body: JSON.stringify({
             diet: restored.diet,
-            allergens: restored.allergens,
-            ...(restored.defaultBudget ? { defaultBudget: restored.defaultBudget } : {})
+            allergens: restored.allergens
           })
         });
         setConstraintsEnabled(true);
@@ -671,6 +757,34 @@ export default function ChatPage() {
       setError(err instanceof ApiError ? err.message : "Could not toggle profile constraints.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleCancelOrder(orderId: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      const updated = await apiFetch<OrderView>(`/api/orders/${orderId}/cancel`, { method: "POST" });
+      setPlacedOrder(updated);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not cancel order.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function handleDismissOrder() {
+    setPlacedOrder(null);
+  }
+
+  function handleNewChat() {
+    if (busy) return;
+    setMessages([]);
+    setError(null);
+    setGateState({ pendingConfirmationId: null, sawOverBudgetWarning: false, sawHighValueWarning: false });
+    resetGateNextRef.current = true;
+    if (placedOrder && (placedOrder.status === "DELIVERED" || placedOrder.status === "CANCELLED")) {
+      setPlacedOrder(null);
     }
   }
 
@@ -686,7 +800,9 @@ export default function ChatPage() {
     onPreview: () => void handleDirectPreview(),
     onConfirmOrder: () => void handleDirectConfirm(),
     onAckOverBudget: () => void handleDirectPreview({ ackOverBudget: true }),
-    onAckHighValue: () => void handleDirectPreview({ ackHighValue: true, ackOverBudget: true })
+    onAckHighValue: () => void handleDirectPreview({ ackHighValue: true, ackOverBudget: true }),
+    onCancelOrder: (id: string) => void handleCancelOrder(id),
+    onDismissOrder: handleDismissOrder
   };
 
   return (
@@ -718,20 +834,36 @@ export default function ChatPage() {
               </div>
             </div>
 
-            {ttsSupported && (
-              <button
-                type="button"
-                onClick={() => setSpeakReplies((v) => !v)}
-                title={speakReplies ? "Mute voice replies" : "Read replies aloud"}
-                className="glass-panel inline-flex h-9 w-9 items-center justify-center rounded-xl border transition-colors hover:border-white/30"
-                style={{
-                  borderColor: speakReplies ? "var(--chutney)" : "var(--border)",
-                  color: speakReplies ? "var(--chutney)" : "var(--ink-muted)"
-                }}
-              >
-                {speakReplies ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
-              </button>
-            )}
+            <div className="flex items-center gap-2">
+              {messages.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleNewChat}
+                  disabled={busy}
+                  title="Start a new conversation"
+                  className="glass-panel inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-[11px] font-medium transition-colors hover:border-white/30 disabled:opacity-45"
+                  style={{ borderColor: "var(--border)", color: "var(--ink-muted)" }}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">New chat</span>
+                </button>
+              )}
+
+              {ttsSupported && (
+                <button
+                  type="button"
+                  onClick={() => setSpeakReplies((v) => !v)}
+                  title={speakReplies ? "Mute voice replies" : "Read replies aloud"}
+                  className="glass-panel inline-flex h-9 w-9 items-center justify-center rounded-xl border transition-colors hover:border-white/30"
+                  style={{
+                    borderColor: speakReplies ? "var(--chutney)" : "var(--border)",
+                    color: speakReplies ? "var(--chutney)" : "var(--ink-muted)"
+                  }}
+                >
+                  {speakReplies ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Scrollable conversation / vertically centered hero */}
@@ -978,34 +1110,14 @@ export default function ChatPage() {
                 ))}
 
                 {placedOrder && (
-                  <div
-                    className="anim-msg rounded-2xl border p-4"
-                    style={{
-                      borderColor: placedOrder.status === "CANCELLED" ? "var(--chilli)" : "var(--chutney)",
-                      backgroundColor: "var(--surface)"
-                    }}
-                  >
-                    <div className="flex items-center justify-between text-xs font-bold">
-                      <span>Live kitchen tracker — {placedOrder.restaurantName}</span>
-                      <span style={{ color: placedOrder.status === "CANCELLED" ? "var(--chilli)" : "var(--chutney)" }}>
-                        {placedOrder.status.replaceAll("_", " ")}
-                      </span>
-                    </div>
-                    {placedOrder.status !== "CANCELLED" && (
-                      <div className="mt-3 grid grid-cols-5 gap-1.5">
-                        {ORDER_STEPS.map((st, idx) => {
-                          const active = idx <= ORDER_STEPS.indexOf(placedOrder.status as (typeof ORDER_STEPS)[number]);
-                          return (
-                            <div key={st} className="space-y-1">
-                              <div className="h-1.5 rounded-full transition-colors duration-500" style={{ backgroundColor: active ? "var(--chutney)" : "var(--surface-alt)" }} />
-                              <p className="truncate text-[9px] font-medium" style={{ color: active ? "var(--ink)" : "var(--ink-muted)" }}>
-                                {st.replaceAll("_", " ")}
-                              </p>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
+                  <div className="anim-msg glass-card rounded-2xl p-4 lg:hidden">
+                    <OrderCycleTracker
+                      order={placedOrder}
+                      compact
+                      busy={busy}
+                      onCancel={(id) => void handleCancelOrder(id)}
+                      onNewOrder={handleDismissOrder}
+                    />
                   </div>
                 )}
               </div>
@@ -1107,9 +1219,13 @@ export default function ChatPage() {
       >
         <span className="inline-flex items-center gap-2">
           <ReceiptText className="h-4 w-4" />
-          Safety Receipt ({cart?.items.reduce((s, i) => s + i.quantity, 0) ?? 0})
+          {placedOrder && (!cart || cart.items.length === 0)
+            ? `Order Cycle · ${placedOrder.status.replaceAll("_", " ")}`
+            : `Safety Receipt (${cart?.items.reduce((s, i) => s + i.quantity, 0) ?? 0})`}
         </span>
-        <span className="tabular-nums">₹{cart?.total ?? 0}</span>
+        <span className="tabular-nums">
+          ₹{placedOrder && (!cart || cart.items.length === 0) ? placedOrder.total : cart?.total ?? 0}
+        </span>
       </button>
 
       {sheetOpen && (

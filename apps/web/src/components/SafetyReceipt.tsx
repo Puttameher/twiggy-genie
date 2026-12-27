@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import type { CartView, OrderView, TurnGateState } from "@/lib/types";
 import { VegMark } from "./Marks";
+import { OrderCycleTracker } from "./OrderCycleTracker";
 
 interface SafetyReceiptProps {
   cart: CartView | null;
@@ -28,6 +29,8 @@ interface SafetyReceiptProps {
   onConfirmOrder?: () => void;
   onAckOverBudget?: () => void;
   onAckHighValue?: () => void;
+  onCancelOrder?: (orderId: string) => void;
+  onDismissOrder?: () => void;
 }
 
 export function SafetyReceipt({
@@ -42,13 +45,18 @@ export function SafetyReceipt({
   onPreview,
   onConfirmOrder,
   onAckOverBudget,
-  onAckHighValue
+  onAckHighValue,
+  onCancelOrder,
+  onDismissOrder
 }: SafetyReceiptProps) {
-  const budgetPct = cart
-    ? Math.min(100, Math.round((cart.total / Math.max(cart.effectiveBudget, 1)) * 100))
-    : 0;
-  const overBudget = cart ? cart.total > cart.effectiveBudget : false;
+  const hasBudgetCap = Boolean(cart && cart.effectiveBudget > 0);
+  const budgetPct =
+    cart && hasBudgetCap
+      ? Math.min(100, Math.round((cart.total / Math.max(cart.effectiveBudget, 1)) * 100))
+      : 0;
+  const overBudget = Boolean(cart && hasBudgetCap && cart.total > cart.effectiveBudget);
   const hasBlock = cart ? cart.checks.some((c) => c.status === "blocked") : false;
+  const trackingActiveOrder = Boolean(placedOrder && (!cart || cart.items.length === 0));
 
   return (
     <aside
@@ -56,15 +64,17 @@ export function SafetyReceipt({
       className="glass-card relative flex h-full flex-col justify-between overflow-hidden rounded-3xl"
     >
       <div>
-      {/* Header matching exact screenshot */}
+      {/* Header */}
       <div className="flex items-start justify-between gap-3 px-5 pt-5 pb-3.5">
         <div>
           <p className="text-[11px] font-medium tracking-[0.14em] uppercase" style={{ color: "var(--ink-muted)" }}>
-            Kitchen Order Ticket
+            {trackingActiveOrder ? "Live Kitchen Cycle" : "Kitchen Order Ticket"}
           </p>
           <div className="mt-1 flex items-center gap-2">
-            <h2 className="font-display text-xl font-bold leading-tight">Safety Receipt</h2>
-            {hasBlock ? (
+            <h2 className="font-display text-xl font-bold leading-tight">
+              {trackingActiveOrder ? "Order Tracker" : "Safety Receipt"}
+            </h2>
+            {hasBlock && !trackingActiveOrder ? (
               <ShieldAlert className="h-4.5 w-4.5" style={{ color: "var(--chilli)" }} />
             ) : (
               <span
@@ -91,29 +101,22 @@ export function SafetyReceipt({
             className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors hover:border-white/30"
             style={{ borderColor: "var(--border)", backgroundColor: "rgba(255,255,255,0.05)" }}
           >
-            View Details <ArrowRight className="h-3.5 w-3.5" />
+            All Orders <ArrowRight className="h-3.5 w-3.5" />
           </Link>
         )}
       </div>
 
-      {/* Sent to kitchen stamp */}
-      {placedOrder && (
-        <div className="px-6 pb-3">
-          <div
-            className="stamp-sent inline-block rounded-md border-2 px-3 py-1 font-display text-xs font-extrabold uppercase tracking-[0.12em]"
-            style={{ borderColor: "var(--chutney)", color: "var(--chutney)" }}
-          >
-            Sent to Kitchen · {placedOrder.status.replaceAll("_", " ")}
-          </div>
-          <p className="mt-1.5 text-[11px] tabular-nums" style={{ color: "var(--ink-muted)" }}>
-            Order {placedOrder.id} · ₹{placedOrder.total} · {placedOrder.restaurantName}
-          </p>
-        </div>
-      )}
-
-        {/* Body */}
+      {/* Body: morphs into OrderCycleTracker on confirm, or active Cart Ticket, or Blank */}
       <div className="flex flex-1 flex-col space-y-3.5 px-5 pb-5">
-        {!cart || cart.items.length === 0 ? (
+        {trackingActiveOrder && placedOrder ? (
+          <OrderCycleTracker
+            order={placedOrder}
+            compact
+            busy={busy}
+            onCancel={onCancelOrder}
+            onNewOrder={onDismissOrder}
+          />
+        ) : !cart || cart.items.length === 0 ? (
           <div
             className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed px-5 py-10 text-center"
             style={{ borderColor: "var(--ticket-border)", backgroundColor: "rgba(255,255,255,0.02)" }}
@@ -200,18 +203,22 @@ export function SafetyReceipt({
                 <span className="text-[11px]" style={{ color: "var(--ink-muted)" }}>Total (DB-verified)</span>
                 <span className="font-display text-xl font-bold tabular-nums">₹{cart.total}</span>
               </div>
-              <div className="flex items-center justify-between text-[11px] tabular-nums" style={{ color: "var(--ink-muted)" }}>
-                <span>Budget cap ₹{cart.effectiveBudget}</span>
-                <span style={{ color: overBudget ? "var(--chilli)" : "var(--chutney)" }}>
-                  {overBudget ? `+₹${cart.total - cart.effectiveBudget} over` : `₹${cart.effectiveBudget - cart.total} left`}
-                </span>
-              </div>
-              <div className="h-1.5 w-full overflow-hidden rounded-full" style={{ backgroundColor: "rgba(255,255,255,0.08)" }}>
-                <div
-                  className="h-full transition-all duration-300"
-                  style={{ width: `${budgetPct}%`, backgroundColor: overBudget ? "var(--chilli)" : "var(--chutney)" }}
-                />
-              </div>
+              {hasBudgetCap && (
+                <>
+                  <div className="flex items-center justify-between text-[11px] tabular-nums" style={{ color: "var(--ink-muted)" }}>
+                    <span>Budget cap ₹{cart.effectiveBudget}</span>
+                    <span style={{ color: overBudget ? "var(--chilli)" : "var(--chutney)" }}>
+                      {overBudget ? `+₹${cart.total - cart.effectiveBudget} over` : `₹${cart.effectiveBudget - cart.total} left`}
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full" style={{ backgroundColor: "rgba(255,255,255,0.08)" }}>
+                    <div
+                      className="h-full transition-all duration-300"
+                      style={{ width: `${budgetPct}%`, backgroundColor: overBudget ? "var(--chilli)" : "var(--chutney)" }}
+                    />
+                  </div>
+                </>
+              )}
             </div>
 
             <ul className="space-y-1.5 border-t border-dashed pt-3" style={{ borderColor: "var(--ticket-border)" }}>

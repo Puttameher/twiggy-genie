@@ -58,6 +58,9 @@ describe("Server-Enforced Confirmation Gate", () => {
     };
     expect(checkPlaceOrderGate({ confirmationId: "cfm_ready" }, state, "yes").allowed).toBe(true);
     expect(checkPlaceOrderGate({ confirmationId: "cfm_ready" }, state, "haan kar do").allowed).toBe(true);
+    expect(checkPlaceOrderGate({ confirmationId: "cfm_ready" }, state, "yeah bro confirm").allowed).toBe(true);
+    expect(checkPlaceOrderGate({ confirmationId: "cfm_ready" }, state, "yes what is the ETA?").allowed).toBe(false);
+    expect(checkPlaceOrderGate({ confirmationId: "cfm_ready" }, state, "wait no don't").allowed).toBe(false);
     expect(
       checkPlaceOrderGate({ confirmationId: "cfm_ready" }, state, "", { confirmOrderClick: true })
         .allowed

@@ -3,11 +3,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { CheckCircle2, Radio, RefreshCw } from "lucide-react";
+import { Radio, RefreshCw } from "lucide-react";
+import { OrderCycleTracker } from "@/components/OrderCycleTracker";
 import { API_URL, apiFetch, ApiError, getStoredToken } from "@/lib/api";
 import type { OrderView } from "@/lib/types";
-
-const STEPS = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"] as const;
 
 export default function OrdersPage() {
   const router = useRouter();
@@ -145,78 +144,11 @@ export default function OrdersPage() {
         </div>
       ) : (
         <div className="space-y-4">
-          {orders.map((order) => {
-            const stepIdx = STEPS.indexOf(order.status as (typeof STEPS)[number]);
-            return (
-              <article key={order.id} className="glass-card rounded-2xl p-6">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <p className="font-display text-xl font-bold">{order.restaurantName}</p>
-                    <p className="mt-0.5 text-xs tabular-nums" style={{ color: "var(--ink-muted)" }}>
-                      {order.id} · {order.address}
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <span
-                      className="rounded-full px-3 py-1 text-[11px] font-bold"
-                      style={{
-                        backgroundColor:
-                          order.status === "CANCELLED"
-                            ? "color-mix(in srgb, var(--chilli) 14%, transparent)"
-                            : "color-mix(in srgb, var(--chutney) 14%, transparent)",
-                        color: order.status === "CANCELLED" ? "var(--chilli)" : "var(--chutney)"
-                      }}
-                    >
-                      {order.status.replaceAll("_", " ")}
-                    </span>
-                    <p className="mt-1.5 font-display text-2xl font-extrabold tabular-nums">₹{order.total}</p>
-                  </div>
-                </div>
-
-                {order.status !== "CANCELLED" && (
-                  <div className="mt-5 grid grid-cols-5 gap-2">
-                    {STEPS.map((step, i) => {
-                      const done = i <= stepIdx;
-                      return (
-                        <div key={step} className="space-y-1.5">
-                          <div
-                            className="h-1.5 rounded-full transition-colors duration-500"
-                            style={{ backgroundColor: done ? "var(--chutney)" : "rgba(255,255,255,0.09)" }}
-                          />
-                          <p className="truncate text-[10px] font-medium" style={{ color: done ? "var(--ink)" : "var(--ink-muted)" }}>
-                            {done && <CheckCircle2 className="mr-0.5 inline h-2.5 w-2.5" style={{ color: "var(--chutney)" }} />}
-                            {step.replaceAll("_", " ")}
-                          </p>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
-                <ul className="mt-5 space-y-1.5 border-t pt-4 text-xs tabular-nums" style={{ borderColor: "var(--border-subtle)" }}>
-                  {order.items.map((item) => (
-                    <li key={`${order.id}_${item.dishId}`} className="flex justify-between">
-                      <span style={{ color: "var(--ink-muted)" }}>{item.quantity}× {item.dishName}</span>
-                      <span className="font-semibold">₹{item.lineTotal}</span>
-                    </li>
-                  ))}
-                </ul>
-
-                {order.canCancel && (
-                  <div className="mt-4 flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() => void handleCancel(order.id)}
-                      className="rounded-full border px-4 py-1.5 text-xs font-semibold transition-colors hover:opacity-90"
-                      style={{ borderColor: "var(--chilli)", color: "var(--chilli)" }}
-                    >
-                      Cancel order
-                    </button>
-                  </div>
-                )}
-              </article>
-            );
-          })}
+          {orders.map((order) => (
+            <article key={order.id} className="glass-card rounded-2xl p-6">
+              <OrderCycleTracker order={order} onCancel={(id) => void handleCancel(id)} />
+            </article>
+          ))}
         </div>
       )}
     </div>

@@ -89,6 +89,7 @@ export default function ProfilePage() {
   const [address, setAddress] = useState("");
   const [diet, setDiet] = useState<Diet>("veg");
   const [allergens, setAllergens] = useState<string[]>([]);
+  const [useBudgetCap, setUseBudgetCap] = useState(false);
   const [budget, setBudget] = useState(500);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -118,7 +119,8 @@ export default function ProfilePage() {
         setAddress(p.address);
         setDiet(p.diet);
         setAllergens(p.allergens);
-        setBudget(p.defaultBudget);
+        setUseBudgetCap(p.defaultBudget > 0);
+        setBudget(p.defaultBudget > 0 ? p.defaultBudget : 500);
       })
       .catch((err) => {
         if (err instanceof ApiError && err.status === 401) router.replace("/login");
@@ -159,6 +161,7 @@ export default function ProfilePage() {
         changes.push(`Allergens added → ${parsed.allergens.join(", ")}`);
       }
       if (parsed.budget) {
+        setUseBudgetCap(true);
         setBudget(parsed.budget);
         changes.push(`Budget → ₹${parsed.budget}`);
       }
@@ -184,7 +187,14 @@ export default function ProfilePage() {
     try {
       await apiFetch("/api/profile", {
         method: "PATCH",
-        body: JSON.stringify({ name, city, address, diet, allergens, defaultBudget: Number(budget) })
+        body: JSON.stringify({
+          name,
+          city,
+          address,
+          diet,
+          allergens,
+          defaultBudget: useBudgetCap ? Number(budget) : 0
+        })
       });
       setSaved(true);
     } catch (err) {
@@ -334,17 +344,41 @@ export default function ProfilePage() {
             </select>
           </div>
           <div>
-            <label htmlFor="p-budget" className="mb-1.5 block text-xs font-semibold">Default budget (₹)</label>
-            <input
-              id="p-budget"
-              type="number"
-              min={50}
-              max={100000}
-              value={budget}
-              onChange={(e) => setBudget(Number(e.target.value))}
-              className="w-full rounded-xl border px-3 py-2 text-sm tabular-nums outline-none focus:border-white/35"
-              style={{ borderColor: "var(--border)", backgroundColor: "var(--canvas)" }}
-            />
+            <div className="mb-1.5 flex items-center justify-between">
+              <label htmlFor="p-budget" className="text-xs font-semibold">
+                Spending limit (optional)
+              </label>
+              <button
+                type="button"
+                onClick={() => setUseBudgetCap((v) => !v)}
+                className="rounded-full border px-2.5 py-0.5 text-[10px] font-bold"
+                style={{
+                  borderColor: useBudgetCap ? "var(--chutney)" : "var(--border)",
+                  color: useBudgetCap ? "var(--chutney)" : "var(--ink-muted)"
+                }}
+              >
+                {useBudgetCap ? "Cap ON" : "No limit"}
+              </button>
+            </div>
+            {useBudgetCap ? (
+              <input
+                id="p-budget"
+                type="number"
+                min={50}
+                max={100000}
+                value={budget}
+                onChange={(e) => setBudget(Number(e.target.value))}
+                className="w-full rounded-xl border px-3 py-2 text-sm tabular-nums outline-none focus:border-white/35"
+                style={{ borderColor: "var(--border)", backgroundColor: "var(--canvas)" }}
+              />
+            ) : (
+              <div
+                className="rounded-xl border px-3 py-2 text-sm"
+                style={{ borderColor: "var(--border)", color: "var(--ink-muted)", backgroundColor: "var(--canvas)" }}
+              >
+                No budget limit
+              </div>
+            )}
           </div>
         </div>
 

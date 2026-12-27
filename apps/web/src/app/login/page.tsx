@@ -38,7 +38,7 @@ export default function LoginPage() {
             address: "12 MG Road, Bengaluru",
             diet: "veg",
             allergens: [],
-            defaultBudget: 500
+            defaultBudget: 0
           })
         });
         setStoredToken(res.token);

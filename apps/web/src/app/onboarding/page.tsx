@@ -20,6 +20,7 @@ export default function OnboardingPage() {
   const [address, setAddress] = useState("12 MG Road, Bengaluru");
   const [diet, setDiet] = useState<Diet>("veg");
   const [allergens, setAllergens] = useState<string[]>([]);
+  const [useBudgetCap, setUseBudgetCap] = useState(false);
   const [budget, setBudget] = useState(500);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -35,7 +36,8 @@ export default function OnboardingPage() {
         setAddress(p.address);
         setDiet(p.diet);
         setAllergens(p.allergens);
-        setBudget(p.defaultBudget);
+        setUseBudgetCap(p.defaultBudget > 0);
+        setBudget(p.defaultBudget > 0 ? p.defaultBudget : 500);
       })
       .catch(() => undefined);
   }, [router]);
@@ -58,7 +60,7 @@ export default function OnboardingPage() {
           address,
           diet,
           allergens,
-          defaultBudget: Number(budget)
+          defaultBudget: useBudgetCap ? Number(budget) : 0
         })
       });
       router.push("/chat");
@@ -100,19 +102,38 @@ export default function OnboardingPage() {
             </div>
 
             <div>
-              <label htmlFor="budget" className="mb-1 block text-xs font-semibold">
-                Default order budget (₹)
-              </label>
-              <input
-                id="budget"
-                type="number"
-                min={50}
-                max={100000}
-                value={budget}
-                onChange={(e) => setBudget(Number(e.target.value))}
-                className="w-full rounded-lg border px-3 py-2 text-sm tabular-nums"
-                style={{ borderColor: "var(--border)", backgroundColor: "var(--canvas)" }}
-              />
+              <div className="mb-1 flex items-center justify-between">
+                <label htmlFor="budget" className="text-xs font-semibold">
+                  Spending limit (optional)
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setUseBudgetCap((v) => !v)}
+                  className="text-[11px] font-semibold"
+                  style={{ color: useBudgetCap ? "var(--chutney)" : "var(--ink-muted)" }}
+                >
+                  {useBudgetCap ? "Cap ON" : "No limit"}
+                </button>
+              </div>
+              {useBudgetCap ? (
+                <input
+                  id="budget"
+                  type="number"
+                  min={50}
+                  max={100000}
+                  value={budget}
+                  onChange={(e) => setBudget(Number(e.target.value))}
+                  className="w-full rounded-lg border px-3 py-2 text-sm tabular-nums"
+                  style={{ borderColor: "var(--border)", backgroundColor: "var(--canvas)" }}
+                />
+              ) : (
+                <div
+                  className="rounded-lg border px-3 py-2 text-xs"
+                  style={{ borderColor: "var(--border)", color: "var(--ink-muted)", backgroundColor: "var(--canvas)" }}
+                >
+                  Unlimited (or ask for a cap in chat)
+                </div>
+              )}
             </div>
           </div>
 

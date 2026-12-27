@@ -62,17 +62,61 @@ export function createUserMcpServer(service: CommerceService, userId: string): M
       try {
         const parsed = searchRestaurantsInputSchema.parse(args);
         const all = await service.searchRestaurants(userId, { ...parsed, limit: parsed.limit ?? 8 });
-        const restaurants = all.slice(0, parsed.limit ?? 8).map((r) => ({
-          id: r.id,
-          name: r.name,
-          city: r.city,
-          cuisine: r.cuisine,
-          rating: r.rating,
-          etaMinutes: r.etaMinutes,
-          isOpenNow: r.isOpenNow,
-          openHours: r.openHours,
-          priceBand: r.priceBand
-        }));
+        const restaurants = await Promise.all(
+          all.slice(0, parsed.limit ?? 8).map(async (r, idx) => {
+            let topSafeDishes: Array<{
+              id: string;
+              name: string;
+              price: number;
+              vegType: string;
+              jainFriendly: boolean;
+              spiceLevel: number;
+            }> = [];
+
+            // Attach compact safe dish previews on the top 3 matches so Genie gets
+            // cross-restaurant safe choices immediately in a single roundtrip.
+            if (idx < 3) {
+              try {
+                const menuQ = await service.getMenu(userId, r.id, {
+                  query: parsed.query,
+                  maxPrice: parsed.maxPrice
+                });
+                let safePool = menuQ.dishes.filter((d) => d.safeForUser);
+                if (safePool.length === 0 && parsed.query) {
+                  // Query matched restaurant name/cuisine rather than dish name -> fallback to top safe dishes
+                  const full = await service.getMenu(userId, r.id, { maxPrice: parsed.maxPrice });
+                  safePool = full.dishes.filter((d) => d.safeForUser);
+                }
+                topSafeDishes = safePool
+                  .sort((a, b) => b.rating - a.rating)
+                  .slice(0, 2)
+                  .map((d) => ({
+                    id: d.id,
+                    name: d.name,
+                    price: d.price,
+                    vegType: d.vegType,
+                    jainFriendly: d.jainFriendly,
+                    spiceLevel: d.spiceLevel
+                  }));
+              } catch {
+                // Non-fatal
+              }
+            }
+
+            return {
+              id: r.id,
+              name: r.name,
+              city: r.city,
+              cuisine: r.cuisine,
+              rating: r.rating,
+              etaMinutes: r.etaMinutes,
+              isOpenNow: r.isOpenNow,
+              openHours: r.openHours,
+              priceBand: r.priceBand,
+              ...(topSafeDishes.length > 0 ? { topSafeDishes } : {})
+            };
+          })
+        );
         if (restaurants.length === 0 && parsed.openOnly) {
           return okResult({
             count: 0,
@@ -141,7 +185,12 @@ export function createUserMcpServer(service: CommerceService, userId: string): M
             etaMinutes: result.restaurant.etaMinutes
           },
           totalDishesInMenu: result.dishes.length,
-          dishes: compactDishes
+          dishes: compactDishes,
+          ...(compactDishes.length === 0 && parsed.query
+            ? {
+                note: `No dishes matched query "${parsed.query}" at ${result.restaurant.name}. Call get_menu without query to see all dishes and filter by spicyMin / maxPrice.`
+              }
+            : {})
         });
       } catch (err) {
         return errorResult(err);

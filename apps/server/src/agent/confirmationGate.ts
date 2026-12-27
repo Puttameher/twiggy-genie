@@ -26,8 +26,11 @@ export interface UserTurnSignals {
   ackHighValueClick?: boolean;
 }
 
+const NEGATIVE_OR_QUESTION_RE =
+  /\?|^\s*(no|nope|nah|cancel|stop|don't|dont|wait|hold\s+on|change|swap|remove|why|what|which|how|when|where)\b/i;
+
 const AFFIRMATIVE_RE =
-  /^\s*(yes|yep|yeah|yup|ok|okay|sure|confirm|go\s+ahead|place\s+(it|the\s+order)|order\s+it|proceed|haan|ha|kar\s+do|book\s+it|approved?)\b/i;
+  /\b(yes|yep|yeah|yup|ok|okay|sure|confirm|confirmed|go\s+ahead|place\s+(it|the\s+order|order)|order\s+(it|karo|kar\s+do|now)|proceed|haan|hanji|kar\s*do|book\s*(it|karo|kar\s+do)|send\s*(it|to\s+kitchen)|approve[d]?|do\s+it)\b/i;
 
 const BUDGET_ACK_RE =
   /\b(over\s*budget|exceeds?\s*budget|above\s*budget|budget\s*(is\s*)?(fine|ok|okay)|ignore\s*budget|proceed\s*anyway|yes|confirm|go\s+ahead|haan|kar\s+do)\b/i;
@@ -36,7 +39,10 @@ const HIGH_VALUE_ACK_RE =
   /\b(high\s*value|above\s*2000|over\s*2000|2,?000|yes\s*i\s*confirm|confirm\s*large|approve\s*large|yes|confirm|go\s+ahead|haan|kar\s+do)\b/i;
 
 export function hasAffirmativeIntent(userText: string): boolean {
-  return AFFIRMATIVE_RE.test(userText.trim());
+  const trimmed = userText.trim();
+  if (!trimmed) return false;
+  if (NEGATIVE_OR_QUESTION_RE.test(trimmed)) return false;
+  return AFFIRMATIVE_RE.test(trimmed);
 }
 
 export function hasBudgetAckIntent(userText: string): boolean {

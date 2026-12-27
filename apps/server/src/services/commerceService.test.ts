@@ -435,4 +435,32 @@ describe("Commerce Service & Safety Kernel", () => {
     const after = await service.getUsualSuggestions(user.id);
     expect(after.suggestions.some((s) => s.dishId === "D0001")).toBe(false);
   });
+
+  it("allows unlimited orders when defaultBudget is 0 while still enforcing HIGH_VALUE > ₹2,000", async () => {
+    const { service } = setup();
+    const { user } = await service.signup({
+      email: "nobudget@example.com",
+      password: "password123",
+      name: "No Budget User",
+      city: "Bengaluru",
+      address: "12 MG Road, Bengaluru",
+      diet: "veg",
+      allergens: [],
+      defaultBudget: 0
+    });
+
+    // D0001 * 2 = 686 -> succeeds cleanly with no OVER_BUDGET warning
+    await service.addToCart(user.id, { dishId: "D0001", quantity: 2 });
+    const previewOk = await service.previewOrder(user.id);
+    expect(previewOk.allowed).toBe(true);
+    expect(previewOk.requiresBudgetAck).toBe(false);
+    expect(previewOk.cart.effectiveBudget).toBe(0);
+
+    // D0001 * 7 = 2401 -> still requires HIGH_VALUE > ₹2,000 confirmation
+    await service.updateCartItemQuantity(user.id, "D0001", 7);
+    const previewHigh = await service.previewOrder(user.id);
+    expect(previewHigh.allowed).toBe(false);
+    expect(previewHigh.requiresBudgetAck).toBe(false);
+    expect(previewHigh.requiresHighValueAck).toBe(true);
+  });
 });

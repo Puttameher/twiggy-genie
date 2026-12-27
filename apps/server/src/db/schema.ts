@@ -22,7 +22,7 @@ export const users = pgTable(
     lng: doublePrecision("lng"),
     diet: text("diet").notNull(), // veg | jain | eggetarian | nonveg
     allergens: text("allergens").array().notNull().default([]),
-    defaultBudget: integer("default_budget").notNull().default(500),
+    defaultBudget: integer("default_budget").notNull().default(0),
     isEval: boolean("is_eval").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()

@@ -56,10 +56,15 @@ export function resolveEffectiveRestrictions(
     ...input.profileAllergens,
     ...(input.sessionAllergens ?? [])
   ]);
-  const budget =
-    input.sessionBudget && input.sessionBudget > 0
-      ? Math.min(input.profileBudget, input.sessionBudget)
-      : input.profileBudget;
+  const hasProfileCap = input.profileBudget > 0;
+  const hasSessionCap = Boolean(input.sessionBudget && input.sessionBudget > 0);
+  const budget = hasSessionCap
+    ? hasProfileCap
+      ? Math.min(input.profileBudget, input.sessionBudget!)
+      : input.sessionBudget!
+    : hasProfileCap
+      ? input.profileBudget
+      : 0;
 
   return { diet, allergens, budget };
 }
@@ -310,8 +315,9 @@ export function evaluateCartSafety(
         v.code === "MULTI_RESTAURANT_CART"
     );
 
-  // 4. Budget check (separate explicit ack)
-  const overBudget = total > restrictions.budget;
+  // 4. Budget check (only enforced when a profile or session cap > 0 is set)
+  const hasBudgetCap = restrictions.budget > 0;
+  const overBudget = hasBudgetCap && total > restrictions.budget;
   const requiresBudgetAck = overBudget && !ackOverBudget;
   if (overBudget) {
     const v: SafetyViolation = {
@@ -330,7 +336,7 @@ export function evaluateCartSafety(
         ? `₹${total} / ₹${restrictions.budget} (acknowledged)`
         : `₹${total} exceeds ₹${restrictions.budget} budget`
     });
-  } else {
+  } else if (hasBudgetCap) {
     checks.push({
       name: "Budget",
       status: "passed",

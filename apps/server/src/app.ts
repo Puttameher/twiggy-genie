@@ -257,6 +257,7 @@ export function createApp(
     try {
       const parsed = addToCartInputSchema.parse(req.body);
       const result = await service.addToCart(req.user!.id, parsed);
+      if (result.added) clearGate(req.user!.id);
       res.status(result.added ? 200 : 409).json(result);
     } catch (err) {
       next(err);
@@ -432,6 +433,7 @@ export function createApp(
         process.env.MCP_SERVER_URL?.trim() ||
         `http://127.0.0.1:${process.env.PORT ?? "4000"}/mcp`;
 
+      const currentCart = await service.viewCart(userId);
       const result = await runGenieTurn({
         mcpUrl,
         bearerToken: token,
@@ -441,6 +443,7 @@ export function createApp(
           content: m.content
         })),
         priorGateState,
+        cart: currentCart,
         signals: parsed.signals
       });
 
@@ -502,6 +505,7 @@ export function createApp(
     };
 
     try {
+      const currentCart = await service.viewCart(userId);
       const result = await streamGenieTurn(
         {
           mcpUrl,
@@ -509,6 +513,7 @@ export function createApp(
           user: req.user!,
           messages: parsed.messages.map((m) => ({ role: m.role, content: m.content })),
           priorGateState,
+          cart: currentCart,
           signals: parsed.signals
         },
         (evt) => {
