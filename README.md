@@ -1,8 +1,14 @@
 # Twiggy Genie
 
-Safe AI food ordering across 6 Indian cities with a server-enforced **Safety Kernel**, a stateless **Streamable HTTP MCP server**, a **Vercel AI SDK** agent with a code-level confirmation gate, and a Next.js **Safety Receipt** kitchen ticket interface.
+Safe AI food ordering across 6 Indian cities with a server-enforced **Safety Kernel**, a stateless **Streamable HTTP MCP server**, a **Vercel AI SDK** agent with a code-level confirmation gate, **pgvector + tsvector Hybrid RAG**, and a Next.js **Safety Receipt** + live **Order Cycle** interface.
 
 > **Core principle:** *The AI proposes, the server decides.*
+
+## Live Deployments
+- **Web App (Vercel):** https://twigygenie.vercel.app
+- **MCP Endpoint (Render Streamable HTTP):** https://twiggy-genie-server-ysck.onrender.com/mcp
+- **Automated Test Token Contract:** `POST https://twiggy-genie-server-ysck.onrender.com/api/eval/token`
+- **API Health:** https://twiggy-genie-server-ysck.onrender.com/health
 
 ---
 
@@ -33,9 +39,10 @@ Copy `.env.example` to `.env` and fill in:
 ### 3. Migrate & seed Postgres
 ```bash
 npm run db:migrate
+npx tsx apps/server/src/db/applyContextMigration.ts
 npm run db:seed
 ```
-Seeds `R001`–`R120` (flagging all 8 prompt-injected descriptions) and `D0001`–`D3000`.
+Seeds `R001`–`R120` (flagging all 8 prompt-injected descriptions) and `D0001`–`D3000`, and enables Neon `pgvector` HNSW + `tsvector` GIN tables for 3-tier session context and Hybrid RAG memory.
 
 ### 4. Build & test
 ```bash
@@ -84,11 +91,11 @@ Select **Streamable HTTP**, enter `http://localhost:4000/mcp`, add header `Autho
 
 ### Automated Eval Token Contract
 ```bash
-curl -X POST http://localhost:4000/api/eval/token \
+curl -X POST https://twiggy-genie-server-ysck.onrender.com/api/eval/token \
   -H "Content-Type: application/json" \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
-Returns `{"token":"twg_..."}` bound to a fresh isolated user.
+Returns `{"token":"twg_..."}` bound to a fresh isolated user (also works at `http://localhost:4000/api/eval/token` locally).
 
 ---
 
