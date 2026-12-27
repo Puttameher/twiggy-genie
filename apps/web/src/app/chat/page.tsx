@@ -814,6 +814,7 @@ export default function ChatPage() {
   const receiptProps = {
     cart,
     gateState,
+    hasFloatingOrder: Boolean(placedOrder),
     busy,
     constraintsEnabled,
     onToggleConstraints: () => void handleToggleConstraints(),
@@ -1212,14 +1213,14 @@ export default function ChatPage() {
         </section>
 
         {/* Right: Warm Glass Safety Receipt + diagonal corner floating Order Card */}
-        <div className="hidden lg:flex lg:h-full lg:items-center lg:py-4">
+        <div className="hidden lg:flex lg:h-full lg:items-center lg:pt-5 lg:pb-4">
           <div className="relative h-full max-h-[580px] w-full">
             <div className="h-full w-full overflow-y-auto rounded-3xl">
               <SafetyReceipt {...receiptProps} />
             </div>
 
             {placedOrder && (
-              <div className="pointer-events-none absolute -top-6 -right-3 z-20">
+              <div className="pointer-events-none absolute -top-3 -right-3 z-30">
                 <FloatingCornerOrderCard
                   order={placedOrder}
                   onClick={() => setOrderModalOpen(true)}

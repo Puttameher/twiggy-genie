@@ -18,6 +18,7 @@ import { VegMark } from "./Marks";
 interface SafetyReceiptProps {
   cart: CartView | null;
   gateState?: TurnGateState;
+  hasFloatingOrder?: boolean;
   busy?: boolean;
   constraintsEnabled?: boolean;
   onToggleConstraints?: () => void;
@@ -32,6 +33,7 @@ interface SafetyReceiptProps {
 export function SafetyReceipt({
   cart,
   gateState,
+  hasFloatingOrder = false,
   busy = false,
   constraintsEnabled = true,
   onToggleConstraints,
@@ -87,7 +89,7 @@ export function SafetyReceipt({
             <Clock className="h-3.5 w-3.5" />
             {cart.etaMinutes}m
           </div>
-        ) : (
+        ) : !hasFloatingOrder ? (
           <Link
             href="/orders"
             className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors hover:border-white/30"
@@ -95,7 +97,7 @@ export function SafetyReceipt({
           >
             All Orders <ArrowRight className="h-3.5 w-3.5" />
           </Link>
-        )}
+        ) : null}
       </div>
 
       {/* Body */}

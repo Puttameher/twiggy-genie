@@ -330,7 +330,7 @@ export function FloatingCornerOrderCard({
       type="button"
       onClick={onClick}
       aria-label={`Open live order cycle for ${order.restaurantName}`}
-      className={`anim-corner-peek group w-[238px] origin-bottom-left rotate-[6deg] rounded-2xl border p-3.5 text-left shadow-2xl backdrop-blur-2xl transition-all duration-200 hover:-translate-y-1 hover:rotate-[2deg] hover:scale-[1.03] focus-visible:ring-2 ${className}`}
+      className={`anim-corner-peek group w-[218px] origin-bottom-left rotate-[6deg] rounded-2xl border p-3.5 text-left shadow-2xl backdrop-blur-2xl transition-all duration-200 hover:-translate-y-1 hover:rotate-[2deg] hover:scale-[1.03] focus-visible:ring-2 ${className}`}
       style={{
         borderColor: isCancelled ? "rgba(240,108,120,0.45)" : "rgba(56,201,133,0.42)",
         background:
