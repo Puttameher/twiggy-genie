@@ -93,8 +93,16 @@ export function createUserMcpServer(service: CommerceService, userId: string): M
                   });
                   safePool = full.dishes.filter((d) => d.safeForUser);
                 }
+                const wantsSpicy =
+                  parsed.spicyMin !== undefined ||
+                  /\b(spicy|teekha|tikha|hot|fiery)\b/i.test(parsed.query ?? "");
                 topSafeDishes = safePool
-                  .sort((a, b) => b.rating - a.rating)
+                  .sort((a, b) => {
+                    if (wantsSpicy && b.spiceLevel !== a.spiceLevel) {
+                      return b.spiceLevel - a.spiceLevel;
+                    }
+                    return b.rating - a.rating;
+                  })
                   .slice(0, 2)
                   .map((d) => ({
                     id: d.id,

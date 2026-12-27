@@ -26,6 +26,7 @@ export interface AgentTurnInput {
   messages: ModelMessage[];
   priorGateState: TurnGateState;
   cart?: CartView | null;
+  extraContextBlock?: string;
   signals?: UserTurnSignals;
   maxSteps?: number;
 }
@@ -388,16 +389,21 @@ export async function streamGenieTurn(
     let inputTokens = 0;
     let outputTokens = 0;
 
+    const baseSystem = buildGenieSystemPrompt(input.user, {
+      cart: input.cart,
+      gateState: input.priorGateState
+    });
+    const systemPrompt = input.extraContextBlock
+      ? `${baseSystem}\n\n${input.extraContextBlock}`
+      : baseSystem;
+
     for (const candidate of candidates) {
       activeModel = candidate;
       let hitRateLimit = false;
       try {
         const result = streamText({
           model: candidate.model,
-          system: buildGenieSystemPrompt(input.user, {
-            cart: input.cart,
-            gateState: input.priorGateState
-          }),
+          system: systemPrompt,
           messages: input.messages,
           tools: streamingTools,
           stopWhen: stepCountIs(input.maxSteps ?? 10)
@@ -503,15 +509,21 @@ export async function runGenieTurn(input: AgentTurnInput): Promise<AgentTurnOutp
     let text = "";
     let inputTokens = 0;
     let outputTokens = 0;
+
+    const baseSystem = buildGenieSystemPrompt(input.user, {
+      cart: input.cart,
+      gateState: input.priorGateState
+    });
+    const systemPrompt = input.extraContextBlock
+      ? `${baseSystem}\n\n${input.extraContextBlock}`
+      : baseSystem;
+
     for (const candidate of candidates) {
       activeModel = candidate;
       try {
         const result = await generateText({
           model: candidate.model,
-          system: buildGenieSystemPrompt(input.user, {
-            cart: input.cart,
-            gateState: input.priorGateState
-          }),
+          system: systemPrompt,
           messages: input.messages,
           tools,
           stopWhen: stepCountIs(input.maxSteps ?? 10)

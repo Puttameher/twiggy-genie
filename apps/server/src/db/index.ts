@@ -7,7 +7,9 @@ const { Pool } = pg;
 export function createDb(databaseUrl: string) {
   const pool = new Pool({
     connectionString: databaseUrl,
-    max: 10
+    max: 10,
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 10_000
   });
   const db = drizzle(pool, { schema });
   return { pool, db };

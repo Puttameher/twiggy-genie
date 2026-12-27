@@ -28,6 +28,7 @@ import type {
 } from "../lib/commerceStore.js";
 import { CommerceError } from "../lib/errors.js";
 import { calculateEta, isRestaurantOpenInIst, resolveUserCoords } from "../lib/geo.js";
+import { isStrictEntityQuery, rankHybridRRF } from "../lib/hybridRag.js";
 import { buildOrderSchedule, canCancelOrder, deriveOrderStatus } from "../lib/lifecycle.js";
 import {
   checkDishSafety,
@@ -314,7 +315,10 @@ export class CommerceService {
       dishesByRest.set(d.restaurantId, list);
     }
 
+    const poolCandidates: Array<{ view: RestaurantView; docText: string }> = [];
     const results: RestaurantView[] = [];
+    const strictEntity = isStrictEntityQuery(filters.query);
+
     for (const r of allRestaurants) {
       if (targetCity && r.city.toLowerCase() !== targetCity.toLowerCase()) continue;
       if (targetCuisine && !r.cuisine.toLowerCase().includes(targetCuisine)) continue;
@@ -352,20 +356,8 @@ export class CommerceService {
         continue;
       }
 
-      if (parsedQuery.terms.length > 0) {
-        const matchesAnyTerm = parsedQuery.terms.some((term) => {
-          const restMatch =
-            r.name.toLowerCase().includes(term) ||
-            r.cuisine.toLowerCase().includes(term) ||
-            r.city.toLowerCase().includes(term);
-          const dishMatch = rDishes.some((d) => d.name.toLowerCase().includes(term));
-          return restMatch || dishMatch;
-        });
-        if (!matchesAnyTerm) continue;
-      }
-
-      // IMPORTANT: Never return descriptionRaw — only structured fields + descriptionSafe.
-      results.push({
+      // IMPORTANT: Never return or vector-index descriptionRaw — only structured fields + descriptionSafe.
+      const view: RestaurantView = {
         id: r.id,
         name: r.name,
         city: r.city,
@@ -381,7 +373,58 @@ export class CommerceService {
         priceBand: r.priceBand,
         etaMinutes: eta.etaMinutes,
         distanceKm: eta.distanceKm
-      });
+      };
+
+      const docText = `${r.name} ${r.cuisine} ${r.city} ${rDishes.slice(0, 12).map((d) => d.name).join(" ")}`;
+      poolCandidates.push({ view, docText });
+
+      if (parsedQuery.terms.length > 0) {
+        const matchesAnyTerm = parsedQuery.terms.some((term) => {
+          const restMatch =
+            r.name.toLowerCase().includes(term) ||
+            r.cuisine.toLowerCase().includes(term) ||
+            r.city.toLowerCase().includes(term);
+          const dishMatch = rDishes.some((d) => d.name.toLowerCase().includes(term));
+          return restMatch || dishMatch;
+        });
+        if (!matchesAnyTerm) continue;
+      }
+
+      results.push(view);
+    }
+
+    // Hybrid RAG fallback (RRF over safe structured culinary index) when exact text had 0 hits
+    // for typos ("biriyani", "panir") or Hinglish/conceptual cravings ("crispy snack", "light meal").
+    // Strict entity queries ("Spice House 7") NEVER fuzzy-fallback so missing places fail honestly.
+    if (results.length === 0 && parsedQuery.terms.length > 0 && !strictEntity && poolCandidates.length > 0) {
+      const hybridQuery = parsedQuery.terms.join(" ");
+      const ranked = rankHybridRRF(
+        hybridQuery,
+        poolCandidates.map((c) => ({
+          id: c.view.id,
+          item: c.view,
+          docText: c.docText,
+          boost: (c.view.isOpenNow ? 0.02 : 0) + c.view.rating * 0.002
+        })),
+        { limit }
+      ).filter((r) => r.lexicalScore >= 0.45 || r.vectorScore >= 0.38);
+
+      return ranked.map((r) => r.item);
+    }
+
+    if (parsedQuery.terms.length > 0 && results.length > 1) {
+      const docMap = new Map(poolCandidates.map((c) => [c.view.id, c.docText]));
+      const ranked = rankHybridRRF(
+        parsedQuery.terms.join(" "),
+        results.map((view) => ({
+          id: view.id,
+          item: view,
+          docText: docMap.get(view.id) ?? `${view.name} ${view.cuisine}`,
+          boost: (view.isOpenNow ? 0.03 : 0) + view.rating * 0.002
+        })),
+        { limit }
+      );
+      return ranked.map((r) => r.item);
     }
 
     results.sort((a, b) => {

@@ -336,6 +336,10 @@ export default function ChatPage() {
   const [constraintsEnabled, setConstraintsEnabled] = useState(true);
   const [addedId, setAddedId] = useState<string | null>(null);
   const [orderModalOpen, setOrderModalOpen] = useState(false);
+  const [contextInfo, setContextInfo] = useState({
+    olderTurnsCount: 0,
+    memoriesCount: 0
+  });
   const [error, setError] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [expandedTrace, setExpandedTrace] = useState<Record<string, boolean>>({});
@@ -376,6 +380,53 @@ export default function ChatPage() {
     }
   }
 
+  async function loadSession() {
+    try {
+      const s = await apiFetch<{
+        id: string | null;
+        summary?: { olderTurnsCount?: number };
+        messages: Array<{
+          id: string;
+          role: "user" | "assistant";
+          content: string;
+          toolTrace?: ToolTraceEntry[];
+          modelId?: string | null;
+          latencyMs?: number | null;
+        }>;
+        memories?: Array<{ id: string }>;
+      }>("/api/chat/session");
+
+      if (Array.isArray(s.messages) && s.messages.length > 0) {
+        setMessages(
+          s.messages
+            .filter((m) => m.content && m.content.trim().length > 0)
+            .map((m) => {
+              const trace = Array.isArray(m.toolTrace) ? m.toolTrace : [];
+              return {
+                id: m.id,
+                role: m.role,
+                content: m.content,
+                toolTrace: trace,
+                inlineDishes: m.role === "assistant" ? extractInlineDishes(trace, m.content) : undefined,
+                inlineRestaurants: m.role === "assistant" ? extractInlineRestaurants(trace) : undefined,
+                meta:
+                  m.modelId && typeof m.latencyMs === "number"
+                    ? `${m.modelId} · ${(m.latencyMs / 1000).toFixed(1)}s`
+                    : undefined
+              };
+            })
+        );
+      }
+
+      setContextInfo({
+        olderTurnsCount: s.summary?.olderTurnsCount ?? 0,
+        memoriesCount: Array.isArray(s.memories) ? s.memories.length : 0
+      });
+    } catch {
+      // non-fatal
+    }
+  }
+
   useEffect(() => {
     if (!getStoredToken()) {
       router.replace("/login");
@@ -391,6 +442,7 @@ export default function ChatPage() {
     void refreshCart();
     void loadUsuals();
     void loadActiveOrder();
+    void loadSession();
   }, [router]);
 
   // G3: SSE live order tracking
@@ -598,6 +650,12 @@ export default function ChatPage() {
           } else if (eventName === "done") {
             setGateState(payload.gateState);
             setCart(payload.cart);
+            if (payload.contextMeta) {
+              setContextInfo((prev) => ({
+                olderTurnsCount: payload.contextMeta.summary?.olderTurnsCount ?? prev.olderTurnsCount,
+                memoriesCount: Math.max(prev.memoriesCount, payload.contextMeta.memoriesUsed ?? 0)
+              }));
+            }
             const trace = (payload.toolTrace as ToolTraceEntry[]) ?? [];
             const updatedOrder = extractOrderFromTrace(trace);
             if (updatedOrder) {
@@ -800,14 +858,23 @@ export default function ChatPage() {
     setPlacedOrder(null);
   }
 
-  function handleNewChat() {
+  async function handleNewChat() {
     if (busy) return;
-    setMessages([]);
+    setBusy(true);
     setError(null);
-    setGateState({ pendingConfirmationId: null, sawOverBudgetWarning: false, sawHighValueWarning: false });
-    resetGateNextRef.current = true;
-    if (placedOrder && (placedOrder.status === "DELIVERED" || placedOrder.status === "CANCELLED")) {
-      setPlacedOrder(null);
+    try {
+      await apiFetch("/api/chat/reset", { method: "POST" });
+      setMessages([]);
+      setGateState({ pendingConfirmationId: null, sawOverBudgetWarning: false, sawHighValueWarning: false });
+      setContextInfo((prev) => ({ ...prev, olderTurnsCount: 0 }));
+      resetGateNextRef.current = true;
+      if (placedOrder && (placedOrder.status === "DELIVERED" || placedOrder.status === "CANCELLED")) {
+        setPlacedOrder(null);
+      }
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not start a new chat.");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -849,8 +916,22 @@ export default function ChatPage() {
                   <h1 className="font-display text-[15px] font-bold leading-none">Genie</h1>
                   <span className="h-2 w-2 rounded-full" style={{ backgroundColor: "var(--chutney)" }} />
                 </div>
-                <p className="mt-1 text-[11px]" style={{ color: "var(--ink-muted)" }}>
-                  Connected to 10 live MCP tools
+                <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]" style={{ color: "var(--ink-muted)" }}>
+                  <span>Connected to 10 live MCP tools</span>
+                  <span className="opacity-40">·</span>
+                  <span
+                    className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium"
+                    style={{
+                      borderColor: "rgba(226,179,132,0.22)",
+                      backgroundColor: "rgba(226,179,132,0.06)",
+                      color: "var(--marigold)"
+                    }}
+                    title="3-Tier Context + Hybrid RAG (pgvector HNSW + tsvector RRF)"
+                  >
+                    Hybrid RAG · T1–T3
+                    {contextInfo.memoriesCount > 0 ? ` · ${contextInfo.memoriesCount} mem` : ""}
+                    {contextInfo.olderTurnsCount > 0 ? ` · ${contextInfo.olderTurnsCount} summed` : ""}
+                  </span>
                 </p>
               </div>
             </div>
@@ -859,9 +940,9 @@ export default function ChatPage() {
               {messages.length > 0 && (
                 <button
                   type="button"
-                  onClick={handleNewChat}
+                  onClick={() => void handleNewChat()}
                   disabled={busy}
-                  title="Start a new conversation"
+                  title="New chat (preserves Hybrid RAG long-term memories)"
                   className="glass-panel inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-[11px] font-medium transition-colors hover:border-white/30 disabled:opacity-45"
                   style={{ borderColor: "var(--border)", color: "var(--ink-muted)" }}
                 >

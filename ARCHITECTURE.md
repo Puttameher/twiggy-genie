@@ -35,6 +35,26 @@ flowchart LR
 6. **Clock-derived order lifecycle:**
    - Persists scheduled timestamps (`placed_at`, `accepted_at`, `preparing_at`, `out_for_delivery_at`, `delivered_at`) scaled by `DEMO_ORDER_SPEED`. Status is computed from the clock. Cancellation is allowed only before `PREPARING`.
 
+## 3-Tier Context & Hybrid RAG Engine (`pgvector` + `tsvector` + RRF)
+
+```mermaid
+flowchart TB
+  Msg["Incoming User Turn"] --> T1["Tier 1: Hot Window (last 6 messages, chat_messages)"]
+  Msg --> T2["Tier 2: Rolling JSON Summary + Durable Gate State (chat_sessions)"]
+  Msg --> T3["Tier 3: Hybrid RAG User Memory (pgvector HNSW <=> + GIN tsvector + RRF)"]
+  T1 --> Prompt["Genie System Prompt + Live Cart + Context Block"]
+  T2 --> Prompt
+  T3 --> Prompt
+  Prompt --> LLM["Groq Model Chain (gpt-oss-20b -> qwen3.8-27b -> gpt-oss-120b)"]
+  LLM -->|"POST /mcp"| CatalogRAG["Menu Hybrid RAG (Dense Concept Vectors + Sparse Lexical + RRF)"]
+  CatalogRAG --> Kernel["Safety Kernel (allergens, diet, IST hours, high-value)"]
+```
+
+- **Tier 1 (Hot Window):** Keeps only the last **6** messages verbatim from `chat_messages` so refreshes never drop context while keeping prompt size bounded.
+- **Tier 2 (Rolling Summary & Durable Gate State):** Compresses older turns (`> 6`) into a `<100`-token structured JSON state (`lastRestaurantId`, `lastDishesShown`, `cravingMood`, `spicePreference`, `dislikedNotes`, `sessionBudget`, `olderTurnsCount`) and persists `gate_state_json` inside `chat_sessions` so server restarts never drop an active preview confirmation.
+- **Tier 3 (True Hybrid RAG User Memory):** Stores `user_memories` in Neon Postgres with both an HNSW-indexed `pgvector` `vector(64)` column (`embedding`) and a GIN-indexed `tsvector` column (`search_tsv`), fused in SQL using **Reciprocal Rank Fusion (RRF, $k=60$)** and weighted by confidence.
+- **Culinary Menu Hybrid RAG:** `hybridRag.ts` ranks open kitchens & dishes via dense concept vectors (bridging Hinglish/moods like `"teekha"` ↔ `"spicy"`, `"light"` ↔ `"healthy"`) + fuzzy trigram/lexical overlap via RRF, while keeping strict entity queries (`"Spice House 7"`) exact and **never vectorizing `description_raw`** (preventing RAG poisoning).
+
 ## ETA Assumptions
 
 - Straight-line Haversine distance × `1.25` road winding factor

@@ -142,3 +142,16 @@ On the first passing live run (Intent #5: *"order 10 paneer biryanis for the off
 
 ### Remaining honest limitation
 10 of the 25 rows returned HTTP 500 during the local run due to transient local DNS (`ENOTFOUND` resolving Neon) and Groq free-tier tokens-per-minute throttling when multi-step tool calls re-send full 25-dish menus. Moving the server to Render (stable cloud DNS) and keeping tool results compact eliminates the DNS issue and cuts token usage.
+
+---
+
+## Optimized Context Storage & Hybrid RAG Architecture
+
+### Why Hybrid RAG beats pure keyword OR pure vector search here
+1. **Pure SQL `LIKE` fails natural food cravings:** In the real dataset, `0` dishes literally contain the word `"spicy"` in their name even though `1,387` dishes have `spice_level >= 3`. Pure keyword search returned zero kitchens when users typed `"something spicy"` or `"biriyani"` (typo) or `"kuch teekha"`.
+2. **Pure vector search fails exact entities:** Numbered restaurant names like `"Spice House 7"` or allergen blocks require exact lexical precision so missing places fail honestly instead of returning unrelated matches.
+3. **True Hybrid RAG (`pgvector` HNSW + `tsvector` GIN + Reciprocal Rank Fusion):**
+   - **Menu retrieval (`hybridRag.ts` + `commerceService.ts`):** Combines semantic culinary concept vectors (bridging Hinglish/cravings/typos) with sparse lexical + fuzzy trigram scoring via **RRF** ($1/(60 + \text{rank}_{vec}) + 1/(60 + \text{rank}_{lex})$), while strict proper-noun guards keep `"Spice House 7"` exact and raw restaurant descriptions are **never indexed into RAG vectors** (preventing RAG poisoning).
+   - **Long-term user memory (`user_memories`):** Stores real order habits and explicit chat tastes in Neon Postgres (`pgvector` `0.8.7` HNSW + generated `tsvector` GIN) and executes a single SQL CTE combining `<=>` cosine rank and `ts_rank_cd` lexical rank with RRF. Only top 3 soft hints are injected — the **Safety Kernel** always hard-blocks unsafe dishes.
+   - **3-Tier Conversation Window (`chat_sessions` + `chat_messages`):** Sends only the last **6** messages verbatim (**Tier 1**), compresses older turns into a `<100`-token structured JSON summary (**Tier 2**), and persists `gate_state_json` in Postgres so pending preview confirmations survive server restarts cleanly.
+   - **No forced default budget + Floating Order Cycle UX:** Normal accounts default to unlimited (`defaultBudget = 0`) unless a user enables a spending cap or asks for one in chat (while `POST /api/eval/token` and `HIGH_VALUE > ₹2,000` traps remain strictly enforced). After confirming an order, the `SafetyReceipt` stays free while a tilted diagonal order stub peeks off its top-right corner and opens a blurred full-screen **Live Order Simulation Cycle** modal.

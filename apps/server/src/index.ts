@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { ContextEngineStore } from "./agent/contextEngine.js";
 import { createApp } from "./app.js";
 import { createDb } from "./db/index.js";
 import { PostgresCommerceStore } from "./db/postgresStore.js";
@@ -14,13 +15,15 @@ if (!DATABASE_URL) {
 
 const { pool, db } = createDb(DATABASE_URL);
 const store = new PostgresCommerceStore(db);
+const contextStore = new ContextEngineStore(pool);
 const service = new CommerceService(store, {
   demoSpeed: Number(process.env.DEMO_ORDER_SPEED ?? "1"),
   tokenPepper: process.env.TOKEN_PEPPER
 });
 
 const app = createApp(service, {
-  appOrigin: process.env.APP_ORIGIN
+  appOrigin: process.env.APP_ORIGIN,
+  contextStore
 });
 
 const server = app.listen(PORT, () => {
